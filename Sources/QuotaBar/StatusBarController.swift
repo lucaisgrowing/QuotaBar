@@ -22,6 +22,8 @@ final class StatusBarController: NSObject {
         configurePopover()
         configureContextMenu()
         configureStatusButton()
+        statusItem.isVisible = true
+        statusItem.autosaveName = "QuotaBarStatusItem"
         observeState()
     }
 
@@ -102,7 +104,8 @@ final class StatusBarController: NSObject {
         }
     }
 
-    @objc private func openPopover() {
+    @objc func openPopover() {
+        statusItem.isVisible = true
         if !popover.isShown, let button = statusItem.button {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             NSApp.activate(ignoringOtherApps: true)

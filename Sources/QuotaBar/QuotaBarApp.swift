@@ -20,6 +20,16 @@ final class QuotaBarAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
-        statusBarController = StatusBarController(appState: appState)
+        let controller = StatusBarController(appState: appState)
+        statusBarController = controller
+        // Briefly show popover on manual launch so the user immediately sees where the menu bar icon lives
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            controller.openPopover()
+        }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        statusBarController?.openPopover()
+        return true
     }
 }

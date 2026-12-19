@@ -20,8 +20,8 @@ enum MenuBarIconRenderer {
 
             ctx.setLineCap(.round)
 
-            // Outer subtle track ring
-            ctx.setStrokeColor(NSColor.labelColor.withAlphaComponent(0.28).cgColor)
+            // Outer subtle track ring (template images must use NSColor.black with alpha)
+            ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.32).cgColor)
             ctx.setLineWidth(lineWidth)
             ctx.addArc(center: center, radius: radius, startAngle: 0, endAngle: .pi * 2, clockwise: false)
             ctx.strokePath()
@@ -31,15 +31,15 @@ enum MenuBarIconRenderer {
             if clamped > 0.01 {
                 let startAngle = CGFloat.pi / 2
                 let endAngle = startAngle - CGFloat(clamped) * 2 * .pi
-                ctx.setStrokeColor(NSColor.labelColor.cgColor)
+                ctx.setStrokeColor(NSColor.black.cgColor)
                 ctx.setLineWidth(lineWidth)
                 ctx.addArc(center: center, radius: radius, startAngle: startAngle, endAngle: endAngle, clockwise: true)
                 ctx.strokePath()
             }
 
             // Minimalist clock hands at center
-            ctx.setStrokeColor(NSColor.labelColor.cgColor)
-            ctx.setLineWidth(1.5)
+            ctx.setStrokeColor(NSColor.black.cgColor)
+            ctx.setLineWidth(1.6)
             ctx.move(to: center)
             ctx.addLine(to: CGPoint(x: center.x, y: center.y + 3.6)) // 12 o'clock hand
             ctx.move(to: center)
@@ -53,8 +53,8 @@ enum MenuBarIconRenderer {
             ctx.strokePath()
 
             // Center pivot dot
-            ctx.setFillColor(NSColor.labelColor.cgColor)
-            ctx.fillEllipse(in: CGRect(x: center.x - 1.1, y: center.y - 1.1, width: 2.2, height: 2.2))
+            ctx.setFillColor(NSColor.black.cgColor)
+            ctx.fillEllipse(in: CGRect(x: center.x - 1.15, y: center.y - 1.15, width: 2.3, height: 2.3))
 
             return true
         }
