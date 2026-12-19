@@ -3,7 +3,7 @@ import Foundation
 import QuotaBarCore
 
 /// Manages automatic isolated profile directories and launches interactive CLI OAuth login
-/// in Terminal.app so users can sign in multiple accounts with one click.
+/// in Terminal.app — automatically installing the official CLI first if not yet installed.
 @MainActor
 enum ProfileLoginHelper {
     static func defaultIsolatedProfilePath(for provider: ProviderKind, accountID: UUID) -> String {
@@ -19,38 +19,55 @@ enum ProfileLoginHelper {
         return dir.path
     }
 
+    static func installCommand(for provider: ProviderKind) -> String {
+        switch provider {
+        case .antigravity:
+            return "curl -fsSL https://antigravity.google/cli/install.sh | bash"
+        case .claude:
+            return "curl -fsSL https://claude.ai/install.sh | bash"
+        case .openai:
+            return "npm install -g @openai/codex"
+        }
+    }
+
     static func loginCommand(for account: Account) -> String {
-        let bin = ProcessRunner.resolveExecutable(
+        let resolvedBin = ProcessRunner.resolveExecutable(
             named: account.provider.defaultBinaryName,
             overridePath: account.cliBinaryPath
-        ) ?? account.provider.defaultBinaryName
+        )
 
+        let binName = resolvedBin.map(shellQuote) ?? account.provider.defaultBinaryName
         let trimmedProfile = account.profilePath.trimmingCharacters(in: .whitespacesAndNewlines)
         let expandedProfile = trimmedProfile.isEmpty
             ? ""
             : NSString(string: trimmedProfile).expandingTildeInPath
 
-        let quotedBin = shellQuote(bin)
+        var launchCmd: String
         switch account.provider {
         case .antigravity:
-            if expandedProfile.isEmpty {
-                return "\(quotedBin)"
-            }
-            return "mkdir -p \(shellQuote(expandedProfile)) && HOME=\(shellQuote(expandedProfile)) \(quotedBin)"
+            launchCmd = expandedProfile.isEmpty
+                ? binName
+                : "mkdir -p \(shellQuote(expandedProfile)) && HOME=\(shellQuote(expandedProfile)) \(binName)"
         case .claude:
-            if expandedProfile.isEmpty {
-                return "\(quotedBin)"
-            }
-            return "mkdir -p \(shellQuote(expandedProfile)) && CLAUDE_CONFIG_DIR=\(shellQuote(expandedProfile)) \(quotedBin)"
+            launchCmd = expandedProfile.isEmpty
+                ? binName
+                : "mkdir -p \(shellQuote(expandedProfile)) && CLAUDE_CONFIG_DIR=\(shellQuote(expandedProfile)) \(binName)"
         case .openai:
-            if expandedProfile.isEmpty {
-                return "\(quotedBin)"
-            }
-            return "mkdir -p \(shellQuote(expandedProfile)) && CODEX_HOME=\(shellQuote(expandedProfile)) \(quotedBin)"
+            launchCmd = expandedProfile.isEmpty
+                ? binName
+                : "mkdir -p \(shellQuote(expandedProfile)) && CODEX_HOME=\(shellQuote(expandedProfile)) \(binName)"
         }
+
+        // If the CLI isn't installed yet, install it automatically first and then run login!
+        if resolvedBin == nil {
+            let install = installCommand(for: account.provider)
+            return "echo '未检测到 \(account.provider.defaultBinaryName)，正在自动安装 \(account.provider.displayName) CLI...' && \(install) && export PATH=\"$HOME/.local/bin:$PATH\" && echo '安装完成，正在启动账号登录...' && \(launchCmd)"
+        }
+
+        return launchCmd
     }
 
-    /// Opens macOS Terminal.app and runs the isolated login command for this account.
+    /// Opens macOS Terminal.app and runs the install (if needed) + isolated login command.
     static func launchLoginInTerminal(for account: Account) {
         let cmd = loginCommand(for: account)
         let escaped = cmd

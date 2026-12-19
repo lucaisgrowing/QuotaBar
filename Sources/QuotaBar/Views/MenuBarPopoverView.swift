@@ -261,16 +261,26 @@ struct MenuBarPopoverView: View {
 
     private var footerBar: some View {
         HStack {
-            Text("本地存储 · 隐私安全")
-                .font(.system(size: 10.5))
+            Text("右键菜单栏图标也可快速退出")
+                .font(.system(size: 10))
                 .foregroundStyle(LG.inkTertiary)
             Spacer()
-            Button("退出") {
+            Button {
                 NSApplication.shared.terminate(nil)
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "power")
+                        .font(.system(size: 10, weight: .semibold))
+                    Text("退出")
+                        .font(.system(size: 11, weight: .semibold))
+                }
+                .foregroundStyle(LG.coral)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(LG.coral.opacity(0.14)))
             }
             .buttonStyle(.plain)
-            .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(LG.inkSecondary)
+            .keyboardShortcut("q", modifiers: .command)
         }
         .padding(.top, 2)
     }

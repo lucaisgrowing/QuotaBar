@@ -1,30 +1,25 @@
+import AppKit
 import SwiftUI
 import QuotaBarCore
 
 @main
 struct QuotaBarApp: App {
-    @State private var appState = AppState()
+    @NSApplicationDelegateAdaptor(QuotaBarAppDelegate.self) private var delegate
 
     var body: some Scene {
-        MenuBarExtra {
-            MenuBarPopoverView(appState: appState)
-        } label: {
-            MenuBarLabelView(appState: appState)
+        Settings {
+            EmptyView()
         }
-        .menuBarExtraStyle(.window)
     }
 }
 
-private struct MenuBarLabelView: View {
-    let appState: AppState
+@MainActor
+final class QuotaBarAppDelegate: NSObject, NSApplicationDelegate {
+    private let appState = AppState()
+    private var statusBarController: StatusBarController?
 
-    var body: some View {
-        HStack(spacing: 4) {
-            Image(nsImage: appState.menuBarIconImage)
-            if let badge = appState.menuBarBadgeText(at: appState.clockTick) {
-                Text(badge)
-                    .monospacedDigit()
-            }
-        }
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+        statusBarController = StatusBarController(appState: appState)
     }
 }
