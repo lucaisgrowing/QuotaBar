@@ -1,0 +1,161 @@
+import Foundation
+import Observation
+import QuotaBarCore
+
+@MainActor
+@Observable
+final class AppState {
+    var accounts: [Account] = []
+    var selectedProvider: ProviderKind? = nil
+    var isRefreshing: Bool = false
+    var refreshingAccountIDs: Set<UUID> = []
+    var refreshIntervalMinutes: Int = 15
+
+    private let store: AccountStore
+    private let registry: AdapterRegistry
+    private var backgroundTask: Task<Void, Never>?
+
+    init(
+        store: AccountStore = AccountStore(),
+        registry: AdapterRegistry = AdapterRegistry()
+    ) {
+        self.store = store
+        self.registry = registry
+        loadAccounts()
+        startAutoRefreshLoop()
+    }
+
+    var filteredAccounts: [Account] {
+        let base = selectedProvider == nil
+            ? accounts
+            : accounts.filter { $0.provider == selectedProvider }
+
+        // Sort available accounts first, then by lowest peak usage, then soonest reset
+        return base.sorted { lhs, rhs in
+            let lAvail = lhs.isAvailable()
+            let rAvail = rhs.isAvailable()
+            if lAvail != rAvail { return lAvail }
+
+            let lPeak = lhs.peakUsedPercent ?? 0
+            let rPeak = rhs.peakUsedPercent ?? 0
+            if abs(lPeak - rPeak) > 0.1 { return lPeak < rPeak }
+
+            return lhs.label.localizedCaseInsensitiveCompare(rhs.label) == .orderedAscending
+        }
+    }
+
+    var menuBarIconName: String {
+        if isRefreshing { return "arrow.triangle.2.circlepath" }
+        if accounts.isEmpty { return "gauge.with.dots.needle.33percent" }
+        let anyAvailable = accounts.contains { $0.isEnabled && $0.isAvailable() }
+        return anyAvailable ? "gauge.with.dots.needle.67percent" : "clock.badge.exclamationmark"
+    }
+
+    func menuBarBadgeText(at now: Date) -> String? {
+        let enabled = accounts.filter(\.isEnabled)
+        guard !enabled.isEmpty else { return nil }
+
+        let availableCount = enabled.filter { $0.isAvailable(at: now) }.count
+        if availableCount == 0,
+           let soonest = enabled.compactMap({ $0.nextResetAt(relativeTo: now) }).min() {
+            let bucket = QuotaBucket(modelGroup: "", windowType: .fiveHour, resetAt: soonest)
+            return bucket.countdownText(relativeTo: now)
+        }
+        return "\(availableCount)/\(enabled.count)"
+    }
+
+    func loadAccounts() {
+        do {
+            accounts = try store.load()
+        } catch {
+            accounts = []
+        }
+    }
+
+    func saveAccounts() {
+        try? store.save(accounts)
+    }
+
+    func addAccount(_ account: Account) {
+        accounts.append(account)
+        saveAccounts()
+    }
+
+    func updateAccount(_ account: Account) {
+        if let idx = accounts.firstIndex(where: { $0.id == account.id }) {
+            accounts[idx] = account
+            saveAccounts()
+        }
+    }
+
+    func deleteAccount(_ account: Account) {
+        accounts.removeAll { $0.id == account.id }
+        saveAccounts()
+    }
+
+    func applyPastedText(_ text: String, to accountID: UUID) -> Int {
+        let parsed = TextQuotaParser.parse(text)
+        guard !parsed.isEmpty,
+              let idx = accounts.firstIndex(where: { $0.id == accountID }) else {
+            return 0
+        }
+        accounts[idx].buckets = parsed
+        accounts[idx].lastSyncedAt = .now
+        accounts[idx].lastError = nil
+        accounts[idx].lastSource = .paste
+        saveAccounts()
+        return parsed.count
+    }
+
+    func refreshAll() async {
+        guard !isRefreshing else { return }
+        isRefreshing = true
+        defer { isRefreshing = false }
+
+        let targets = accounts.filter(\.isEnabled)
+        await withTaskGroup(of: Void.self) { group in
+            for account in targets {
+                group.addTask { [weak self] in
+                    await self?.refreshAccount(account.id)
+                }
+            }
+        }
+    }
+
+    func refreshAccount(_ accountID: UUID) async {
+        guard let idx = accounts.firstIndex(where: { $0.id == accountID }) else { return }
+        let account = accounts[idx]
+        guard let adapter = registry.adapter(for: account.provider) else { return }
+
+        refreshingAccountIDs.insert(accountID)
+        defer { refreshingAccountIDs.remove(accountID) }
+
+        do {
+            let result = try await adapter.fetchQuota(for: account)
+            if let currentIdx = accounts.firstIndex(where: { $0.id == accountID }) {
+                accounts[currentIdx].buckets = result.buckets
+                accounts[currentIdx].lastSyncedAt = .now
+                accounts[currentIdx].lastError = nil
+                accounts[currentIdx].lastSource = result.source
+                saveAccounts()
+            }
+        } catch {
+            if let currentIdx = accounts.firstIndex(where: { $0.id == accountID }) {
+                accounts[currentIdx].lastError = error.localizedDescription
+                saveAccounts()
+            }
+        }
+    }
+
+    private func startAutoRefreshLoop() {
+        backgroundTask?.cancel()
+        backgroundTask = Task { [weak self] in
+            while !Task.isCancelled {
+                let interval = max(5, self?.refreshIntervalMinutes ?? 15)
+                try? await Task.sleep(for: .seconds(interval * 60))
+                guard !Task.isCancelled else { break }
+                await self?.refreshAll()
+            }
+        }
+    }
+}

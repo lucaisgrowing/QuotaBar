@@ -1,0 +1,347 @@
+import SwiftUI
+import QuotaBarCore
+
+struct MenuBarPopoverView: View {
+    @Bindable var appState: AppState
+    @State private var showingAddSheet = false
+    @State private var editingAccount: Account? = nil
+    @State private var pastingAccount: Account? = nil
+
+    var body: some View {
+        VStack(spacing: 0) {
+            headerBar
+            Divider()
+            providerFilterBar
+            Divider()
+
+            if appState.filteredAccounts.isEmpty {
+                emptyStateView
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 10) {
+                        TimelineView(.periodic(from: .now, by: 30)) { context in
+                            ForEach(appState.filteredAccounts) { account in
+                                AccountCardView(
+                                    account: account,
+                                    now: context.date,
+                                    isRefreshing: appState.refreshingAccountIDs.contains(account.id),
+                                    onRefresh: {
+                                        Task { await appState.refreshAccount(account.id) }
+                                    },
+                                    onPaste: {
+                                        pastingAccount = account
+                                    },
+                                    onEdit: {
+                                        editingAccount = account
+                                    },
+                                    onDelete: {
+                                        appState.deleteAccount(account)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    .padding(12)
+                }
+                .frame(maxHeight: 420)
+            }
+
+            Divider()
+            footerBar
+        }
+        .frame(width: 380)
+        .sheet(isPresented: $showingAddSheet) {
+            AccountFormView(existing: nil) { newAccount in
+                appState.addAccount(newAccount)
+            }
+        }
+        .sheet(item: $editingAccount) { account in
+            AccountFormView(existing: account) { updated in
+                appState.updateAccount(updated)
+            }
+        }
+        .sheet(item: $pastingAccount) { account in
+            PasteQuotaView(account: account) { text in
+                appState.applyPastedText(text, to: account.id)
+            }
+        }
+    }
+
+    private var headerBar: some View {
+        HStack {
+            HStack(spacing: 6) {
+                Image(systemName: "gauge.with.dots.needle.67percent")
+                    .foregroundStyle(.tint)
+                Text("QuotaBar")
+                    .font(.headline)
+            }
+
+            Spacer()
+
+            Button {
+                Task { await appState.refreshAll() }
+            } label: {
+                if appState.isRefreshing {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Image(systemName: "arrow.clockwise")
+                }
+            }
+            .buttonStyle(.borderless)
+            .help("Refresh all accounts")
+            .disabled(appState.isRefreshing)
+
+            Button {
+                showingAddSheet = true
+            } label: {
+                Image(systemName: "plus.circle.fill")
+            }
+            .buttonStyle(.borderless)
+            .help("Add account")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    private var providerFilterBar: some View {
+        HStack(spacing: 6) {
+            FilterPill(title: "All", isSelected: appState.selectedProvider == nil) {
+                appState.selectedProvider = nil
+            }
+            ForEach(ProviderKind.allCases) { provider in
+                FilterPill(
+                    title: provider.displayName,
+                    isSelected: appState.selectedProvider == provider
+                ) {
+                    appState.selectedProvider = provider
+                }
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+    }
+
+    private var emptyStateView: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "tray")
+                .font(.system(size: 28))
+                .foregroundStyle(.secondary)
+            Text("No accounts tracked yet")
+                .font(.subheadline.weight(.medium))
+            Text("Add your Antigravity, Claude, or OpenAI accounts to monitor 5-hour and weekly reset timers.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 24)
+            Button("Add Account") {
+                showingAddSheet = true
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 36)
+    }
+
+    private var footerBar: some View {
+        HStack {
+            Text("\(appState.accounts.count) account(s)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Spacer()
+            Button("Quit") {
+                NSApplication.shared.terminate(nil)
+            }
+            .buttonStyle(.borderless)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+    }
+}
+
+private struct FilterPill: View {
+    let title: String
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.caption.weight(isSelected ? .semibold : .regular))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(
+                    Capsule()
+                        .fill(isSelected ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.1))
+                )
+                .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct AccountCardView: View {
+    let account: Account
+    let now: Date
+    let isRefreshing: Bool
+    let onRefresh: () -> Void
+    let onPaste: () -> Void
+    let onEdit: () -> Void
+    let onDelete: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 8) {
+                Image(systemName: account.provider.symbolName)
+                    .foregroundStyle(providerColor)
+                    .frame(width: 18)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 6) {
+                        Text(account.label)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                        if !account.plan.isEmpty {
+                            Text(account.plan)
+                                .font(.caption2)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Capsule().fill(Color.secondary.opacity(0.14)))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    if !account.email.isEmpty {
+                        Text(account.email)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+
+                Spacer()
+
+                statusDot
+
+                Button(action: onRefresh) {
+                    if isRefreshing {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.caption)
+                    }
+                }
+                .buttonStyle(.borderless)
+                .help("Sync via CLI / Adapter")
+
+                Menu {
+                    Button("Paste Usage / Error Text…", action: onPaste)
+                    Button("Edit Account…", action: onEdit)
+                    Divider()
+                    Button("Delete", role: .destructive, action: onDelete)
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.caption)
+                }
+                .menuStyle(.borderlessButton)
+                .frame(width: 18)
+            }
+
+            if account.buckets.isEmpty {
+                Text("No quota data yet — click refresh or paste CLI output.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                VStack(spacing: 6) {
+                    ForEach(account.buckets) { bucket in
+                        QuotaBucketRow(bucket: bucket, now: now)
+                    }
+                }
+            }
+
+            if let err = account.lastError, !err.isEmpty {
+                Text(err)
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+                    .lineLimit(2)
+            }
+
+            if let synced = account.lastSyncedAt {
+                Text("Updated \(synced.formatted(.relative(presentation: .named))) via \(account.lastSource.rawValue)")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 10)
+                .fill(Color(nsColor: .controlBackgroundColor))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+        )
+    }
+
+    private var statusDot: some View {
+        Circle()
+            .fill(account.isAvailable(at: now) ? Color.green : Color.red)
+            .frame(width: 7, height: 7)
+            .help(account.isAvailable(at: now) ? "Available" : "Rate-limited")
+    }
+
+    private var providerColor: Color {
+        switch account.provider {
+        case .antigravity: return .blue
+        case .claude: return .orange
+        case .openai: return .green
+        }
+    }
+}
+
+private struct QuotaBucketRow: View {
+    let bucket: QuotaBucket
+    let now: Date
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text("\(bucket.modelGroup) · \(bucket.windowType.shortLabel)")
+                    .font(.caption.weight(.medium))
+                Spacer()
+                if let used = bucket.usedPercent {
+                    Text("\(Int(used.rounded()))% used")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(barColor(for: used))
+                }
+                if bucket.resetAt != nil {
+                    Text("↻ \(bucket.countdownText(relativeTo: now))")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if let used = bucket.usedPercent {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(Color.secondary.opacity(0.16))
+                        Capsule()
+                            .fill(barColor(for: used))
+                            .frame(width: max(4, geo.size.width * CGFloat(used / 100.0)))
+                    }
+                }
+                .frame(height: 5)
+            }
+        }
+    }
+
+    private func barColor(for used: Double) -> Color {
+        if used >= 90 { return .red }
+        if used >= 75 { return .orange }
+        return .accentColor
+    }
+}
