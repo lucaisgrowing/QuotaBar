@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 import QuotaBarCore
@@ -7,9 +8,13 @@ import QuotaBarCore
 final class AppState {
     var accounts: [Account] = []
     var selectedProvider: ProviderKind? = nil
-    var isRefreshing: Bool = false
+    var isRefreshing: Bool = false {
+        didSet { updateMenuBarIcon() }
+    }
     var refreshingAccountIDs: Set<UUID> = []
     var refreshIntervalMinutes: Int = 15
+    var clockTick: Date = .now
+    var menuBarIconImage: NSImage = MenuBarIconRenderer.renderTemplateIcon(fillFraction: 0.72)
     var notifyOnReset: Bool {
         didSet {
             UserDefaults.standard.set(notifyOnReset, forKey: "notifyOnReset")
@@ -24,6 +29,7 @@ final class AppState {
     private let store: AccountStore
     private let registry: AdapterRegistry
     private var backgroundTask: Task<Void, Never>?
+    private var clockTask: Task<Void, Never>?
 
     init(
         store: AccountStore = AccountStore(),
@@ -34,11 +40,22 @@ final class AppState {
         self.notifyOnReset = UserDefaults.standard.object(forKey: "notifyOnReset") as? Bool ?? true
         self.launchAtLogin = LaunchAtLoginManager.shared.isEnabled
         loadAccounts()
+        updateMenuBarIcon()
         if notifyOnReset {
             NotificationManager.shared.requestAuthorizationIfNeeded()
             NotificationManager.shared.syncResetReminders(for: accounts, enabled: true)
         }
+        startClockLoop()
         startAutoRefreshLoop()
+    }
+
+    func updateMenuBarIcon() {
+        let now = clockTick
+        menuBarIconImage = MenuBarIconRenderer.renderTemplateIcon(
+            fillFraction: menuBarFillFraction(at: now),
+            isRefreshing: isRefreshing,
+            isExhausted: isAllExhausted(at: now)
+        )
     }
 
     func setLaunchAtLogin(_ enabled: Bool) {
@@ -111,6 +128,7 @@ final class AppState {
 
     func saveAccounts() {
         try? store.save(accounts)
+        updateMenuBarIcon()
         NotificationManager.shared.syncResetReminders(for: accounts, enabled: notifyOnReset)
     }
 
@@ -227,6 +245,18 @@ final class AppState {
             if let currentIdx = accounts.firstIndex(where: { $0.id == accountID }) {
                 accounts[currentIdx].lastError = error.localizedDescription
                 saveAccounts()
+            }
+        }
+    }
+
+    private func startClockLoop() {
+        clockTask?.cancel()
+        clockTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                guard !Task.isCancelled else { break }
+                self?.clockTick = .now
+                self?.updateMenuBarIcon()
             }
         }
     }

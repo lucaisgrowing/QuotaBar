@@ -51,5 +51,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
 </plist>
 EOF
 
+codesign --force --deep --sign - "$APP_BUNDLE" >/dev/null 2>&1 || true
+
 echo "Built bundle: $APP_BUNDLE"
 echo "Run with: open \"$APP_BUNDLE\""
