@@ -6,6 +6,7 @@ struct MenuBarPopoverView: View {
     @State private var showingAddSheet = false
     @State private var editingAccount: Account? = nil
     @State private var pastingAccount: Account? = nil
+    @State private var timerAccount: Account? = nil
 
     var body: some View {
         VStack(spacing: 0) {
@@ -14,42 +15,52 @@ struct MenuBarPopoverView: View {
             providerFilterBar
             Divider()
 
-            if appState.filteredAccounts.isEmpty {
-                emptyStateView
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 10) {
-                        TimelineView(.periodic(from: .now, by: 30)) { context in
-                            ForEach(appState.filteredAccounts) { account in
-                                AccountCardView(
-                                    account: account,
-                                    now: context.date,
-                                    isRefreshing: appState.refreshingAccountIDs.contains(account.id),
-                                    onRefresh: {
-                                        Task { await appState.refreshAccount(account.id) }
-                                    },
-                                    onPaste: {
-                                        pastingAccount = account
-                                    },
-                                    onEdit: {
-                                        editingAccount = account
-                                    },
-                                    onDelete: {
-                                        appState.deleteAccount(account)
-                                    }
-                                )
-                            }
-                        }
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                VStack(spacing: 0) {
+                    if let next = appState.nextUnlockSummary(at: context.date) {
+                        nextUnlockBanner(account: next.account, bucket: next.bucket, now: context.date)
+                        Divider()
                     }
-                    .padding(12)
+
+                    if appState.filteredAccounts.isEmpty {
+                        emptyStateView
+                    } else {
+                        ScrollView {
+                            LazyVStack(spacing: 10) {
+                                ForEach(appState.filteredAccounts) { account in
+                                    AccountCardView(
+                                        account: account,
+                                        now: context.date,
+                                        isRefreshing: appState.refreshingAccountIDs.contains(account.id),
+                                        onRefresh: {
+                                            Task { await appState.refreshAccount(account.id) }
+                                        },
+                                        onSetTimer: {
+                                            timerAccount = account
+                                        },
+                                        onPaste: {
+                                            pastingAccount = account
+                                        },
+                                        onEdit: {
+                                            editingAccount = account
+                                        },
+                                        onDelete: {
+                                            appState.deleteAccount(account)
+                                        }
+                                    )
+                                }
+                            }
+                            .padding(12)
+                        }
+                        .frame(maxHeight: 400)
+                    }
                 }
-                .frame(maxHeight: 420)
             }
 
             Divider()
             footerBar
         }
-        .frame(width: 380)
+        .frame(width: 390)
         .sheet(isPresented: $showingAddSheet) {
             AccountFormView(existing: nil) { newAccount in
                 appState.addAccount(newAccount)
@@ -65,6 +76,29 @@ struct MenuBarPopoverView: View {
                 appState.applyPastedText(text, to: account.id)
             }
         }
+        .sheet(item: $timerAccount) { account in
+            QuickUnlockTimerView(account: account) { fiveH, weekly in
+                appState.setManualUnlockTimers(for: account.id, fiveHourUnlockAt: fiveH, weeklyUnlockAt: weekly)
+            }
+        }
+    }
+
+    private func nextUnlockBanner(account: Account, bucket: QuotaBucket, now: Date) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "bell.badge.clock")
+                .foregroundStyle(.orange)
+                .font(.caption)
+            Text("下次解锁: \(account.label) (\(bucket.windowType.shortLabel))")
+                .font(.caption.weight(.medium))
+                .lineLimit(1)
+            Spacer()
+            Text("\(bucket.unlockClockText(relativeTo: now)) · \(bucket.countdownText(relativeTo: now))")
+                .font(.caption.monospacedDigit().weight(.semibold))
+                .foregroundStyle(.orange)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(Color.orange.opacity(0.08))
     }
 
     private var headerBar: some View {
@@ -204,6 +238,7 @@ private struct AccountCardView: View {
     let now: Date
     let isRefreshing: Bool
     let onRefresh: () -> Void
+    let onSetTimer: () -> Void
     let onPaste: () -> Void
     let onEdit: () -> Void
     let onDelete: () -> Void
@@ -239,6 +274,13 @@ private struct AccountCardView: View {
 
                 statusDot
 
+                Button(action: onSetTimer) {
+                    Image(systemName: "clock.badge.plus")
+                        .font(.caption)
+                }
+                .buttonStyle(.borderless)
+                .help("设置 5小时/周限额解锁时间")
+
                 Button(action: onRefresh) {
                     if isRefreshing {
                         ProgressView().controlSize(.mini)
@@ -248,13 +290,14 @@ private struct AccountCardView: View {
                     }
                 }
                 .buttonStyle(.borderless)
-                .help("Sync via CLI / Adapter")
+                .help("自动同步限额")
 
                 Menu {
-                    Button("Paste Usage / Error Text…", action: onPaste)
-                    Button("Edit Account…", action: onEdit)
+                    Button("设置 5h / 周解锁时间…", action: onSetTimer)
+                    Button("粘贴 CLI / 报错文本解析…", action: onPaste)
+                    Button("编辑账号…", action: onEdit)
                     Divider()
-                    Button("Delete", role: .destructive, action: onDelete)
+                    Button("删除", role: .destructive, action: onDelete)
                 } label: {
                     Image(systemName: "ellipsis.circle")
                         .font(.caption)
@@ -331,7 +374,7 @@ private struct QuotaBucketRow: View {
                         .foregroundStyle(barColor(for: used))
                 }
                 if bucket.resetAt != nil {
-                    Text("↻ \(bucket.countdownText(relativeTo: now))")
+                    Text("\(bucket.unlockClockText(relativeTo: now)) 解锁 · \(bucket.countdownText(relativeTo: now))")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }

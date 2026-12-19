@@ -145,6 +145,48 @@ final class AppState {
         return parsed.count
     }
 
+    func setManualUnlockTimers(for accountID: UUID, fiveHourUnlockAt: Date?, weeklyUnlockAt: Date?) {
+        guard let idx = accounts.firstIndex(where: { $0.id == accountID }) else { return }
+        var buckets: [QuotaBucket] = []
+        if let fiveHourUnlockAt {
+            buckets.append(QuotaBucket(
+                id: "manual-5h",
+                modelGroup: accounts[idx].provider.displayName,
+                windowType: .fiveHour,
+                usedPercent: 100,
+                resetAt: fiveHourUnlockAt
+            ))
+        }
+        if let weeklyUnlockAt {
+            buckets.append(QuotaBucket(
+                id: "manual-weekly",
+                modelGroup: accounts[idx].provider.displayName,
+                windowType: .weekly,
+                usedPercent: 100,
+                resetAt: weeklyUnlockAt
+            ))
+        }
+        accounts[idx].buckets = buckets
+        accounts[idx].lastSyncedAt = .now
+        accounts[idx].lastError = nil
+        accounts[idx].lastSource = .manual
+        saveAccounts()
+    }
+
+    /// Returns the soonest upcoming unlock across all rate-limited accounts for the top banner.
+    func nextUnlockSummary(at now: Date) -> (account: Account, bucket: QuotaBucket)? {
+        var best: (Account, QuotaBucket, Date)?
+        for account in accounts where account.isEnabled {
+            for bucket in account.buckets {
+                guard let resetAt = bucket.resetAt, resetAt > now else { continue }
+                if best == nil || resetAt < best!.2 {
+                    best = (account, bucket, resetAt)
+                }
+            }
+        }
+        return best.map { ($0.0, $0.1) }
+    }
+
     func refreshAll() async {
         guard !isRefreshing else { return }
         isRefreshing = true

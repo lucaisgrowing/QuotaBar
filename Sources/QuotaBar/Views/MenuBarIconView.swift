@@ -3,8 +3,8 @@ import SwiftUI
 import QuotaBarCore
 
 /// Renders a crisp Retina template `NSImage` for the macOS menu bar:
-/// a minimal concentric progress ring with a tiny center spark that automatically
-/// adapts to Light/Dark menu bars via `isTemplate = true`.
+/// a minimalist countdown ring with a clock hand that immediately communicates
+/// quota reset / unlock timing and adapts automatically to Light/Dark menu bars.
 enum MenuBarIconRenderer {
     static func renderTemplateIcon(
         fillFraction: Double,
@@ -16,7 +16,7 @@ enum MenuBarIconRenderer {
             guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
             let center = CGPoint(x: rect.midX, y: rect.midY)
             let radius: CGFloat = 6.75
-            let lineWidth: CGFloat = 2.0
+            let lineWidth: CGFloat = 1.9
 
             ctx.setLineCap(.round)
 
@@ -37,33 +37,24 @@ enum MenuBarIconRenderer {
                 ctx.strokePath()
             }
 
-            // Center motif: subtle four-point star when available, tiny pause/exclamation dot when exhausted
-            ctx.setFillColor(NSColor.labelColor.cgColor)
+            // Minimalist clock hands at center
+            ctx.setStrokeColor(NSColor.labelColor.cgColor)
+            ctx.setLineWidth(1.5)
+            ctx.move(to: center)
+            ctx.addLine(to: CGPoint(x: center.x, y: center.y + 3.6)) // 12 o'clock hand
+            ctx.move(to: center)
             if isExhausted {
-                // Small horizontal dash indicating waiting/cooldown
-                let dashRect = CGRect(x: center.x - 2.4, y: center.y - 0.85, width: 4.8, height: 1.7)
-                let path = CGPath(roundedRect: dashRect, cornerWidth: 0.85, cornerHeight: 0.85, transform: nil)
-                ctx.addPath(path)
-                ctx.fillPath()
+                // Hand pointing right (waiting / cooldown)
+                ctx.addLine(to: CGPoint(x: center.x + 2.8, y: center.y))
             } else {
-                // Minimal 4-point AI spark at center
-                let rOuter: CGFloat = isRefreshing ? 2.6 : 3.0
-                let rInner: CGFloat = 1.0
-                let star = CGMutablePath()
-                for i in 0..<8 {
-                    let angle = CGFloat(i) * (.pi / 4) - (.pi / 2)
-                    let r = (i % 2 == 0) ? rOuter : rInner
-                    let pt = CGPoint(x: center.x + cos(angle) * r, y: center.y + sin(angle) * r)
-                    if i == 0 {
-                        star.move(to: pt)
-                    } else {
-                        star.addLine(to: pt)
-                    }
-                }
-                star.closeSubpath()
-                ctx.addPath(star)
-                ctx.fillPath()
+                // Hand pointing ~2 o'clock (active / ready)
+                ctx.addLine(to: CGPoint(x: center.x + 2.4, y: center.y + 1.4))
             }
+            ctx.strokePath()
+
+            // Center pivot dot
+            ctx.setFillColor(NSColor.labelColor.cgColor)
+            ctx.fillEllipse(in: CGRect(x: center.x - 1.1, y: center.y - 1.1, width: 2.2, height: 2.2))
 
             return true
         }
@@ -121,7 +112,7 @@ struct ProviderBadgeIcon: View {
     }
 }
 
-/// Mini brand mark for the popover header matching the stacked glass QuotaBar AppIcon.
+/// Mini brand mark for the popover header matching the porcelain timer + dual-ring AppIcon.
 struct QuotaBarBrandIcon: View {
     var size: CGFloat = 22
 
@@ -130,36 +121,36 @@ struct QuotaBarBrandIcon: View {
             RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
                 .fill(
                     LinearGradient(
-                        colors: [Color(red: 0.12, green: 0.15, blue: 0.21), Color(red: 0.07, green: 0.09, blue: 0.14)],
+                        colors: [Color(red: 0.97, green: 0.98, blue: 0.99), Color(red: 0.88, green: 0.91, blue: 0.94)],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )
                 )
 
-            VStack(spacing: size * 0.11) {
-                miniBar(fill: 0.84, colors: [.cyan, .blue])
-                miniBar(fill: 0.56, colors: [.orange, .yellow])
-                miniBar(fill: 0.34, colors: [.mint, .teal])
-            }
-            .padding(.horizontal, size * 0.18)
+            // Outer 5h blue arc
+            Circle()
+                .trim(from: 0.0, to: 0.72)
+                .stroke(Color.blue, style: StrokeStyle(lineWidth: size * 0.09, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .padding(size * 0.16)
+
+            // Inner weekly orange arc
+            Circle()
+                .trim(from: 0.0, to: 0.48)
+                .stroke(Color.orange, style: StrokeStyle(lineWidth: size * 0.08, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .padding(size * 0.30)
+
+            // Tiny clock hand
+            Rectangle()
+                .fill(Color(white: 0.2))
+                .frame(width: size * 0.07, height: size * 0.26)
+                .offset(y: -size * 0.09)
         }
         .frame(width: size, height: size)
         .overlay(
             RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                .stroke(.white.opacity(0.16), lineWidth: 0.5)
+                .stroke(Color.black.opacity(0.12), lineWidth: 0.5)
         )
-    }
-
-    private func miniBar(fill: CGFloat, colors: [Color]) -> some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(.white.opacity(0.14))
-                Capsule()
-                    .fill(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing))
-                    .frame(width: max(3, geo.size.width * fill))
-            }
-        }
-        .frame(height: size * 0.15)
     }
 }

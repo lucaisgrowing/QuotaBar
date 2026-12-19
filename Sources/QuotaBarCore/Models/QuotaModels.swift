@@ -120,6 +120,23 @@ public struct QuotaBucket: Identifiable, Codable, Equatable, Sendable {
         }
         return "\(minutes)m"
     }
+
+    /// Human-readable unlock wall-clock time (e.g. "21:30" if today, or "Dec 24 09:00").
+    public func unlockClockText(relativeTo now: Date = .now) -> String {
+        guard let resetAt else { return "—" }
+        if resetAt <= now { return "Unlocked" }
+        let cal = Calendar.current
+        let formatter = DateFormatter()
+        if cal.isDate(resetAt, inSameDayAs: now) {
+            formatter.dateFormat = "HH:mm"
+        } else if let tomorrow = cal.date(byAdding: .day, value: 1, to: now),
+                  cal.isDate(resetAt, inSameDayAs: tomorrow) {
+            formatter.dateFormat = "'明天' HH:mm"
+        } else {
+            formatter.dateFormat = "MM/dd HH:mm"
+        }
+        return formatter.string(from: resetAt)
+    }
 }
 
 public struct Account: Identifiable, Codable, Equatable, Sendable {
