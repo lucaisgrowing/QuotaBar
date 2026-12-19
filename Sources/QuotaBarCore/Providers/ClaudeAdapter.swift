@@ -1,8 +1,10 @@
 import Foundation
+import Security
 
 /// Extensible adapter for Claude (Claude Code / Claude.ai subscriptions).
 /// Reads the local OAuth token from an isolated `CLAUDE_CONFIG_DIR/.credentials.json`
-/// (or `~/.claude/.credentials.json`) and performs a read-only query to Anthropic's usage endpoint.
+/// (or macOS Keychain `"Claude Code-credentials"` / `~/.claude/.credentials.json`)
+/// and performs a read-only query to Anthropic's usage endpoint.
 public struct ClaudeAdapter: QuotaProviderAdapter {
     public let provider: ProviderKind = .claude
 
@@ -34,36 +36,58 @@ public struct ClaudeAdapter: QuotaProviderAdapter {
     }
 
     private func loadOAuthAccessToken(profilePath: String) throws -> String {
-        let baseDir: String
         let trimmed = profilePath.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty {
-            baseDir = "\(NSHomeDirectory())/.claude"
-        } else {
-            baseDir = NSString(string: trimmed).expandingTildeInPath
-        }
+        let baseDir = trimmed.isEmpty
+            ? "\(NSHomeDirectory())/.claude"
+            : NSString(string: trimmed).expandingTildeInPath
 
+        // 1. Check `.credentials.json` inside the profile dir (works for isolated multi-account dirs)
         let credPath = (baseDir as NSString).appendingPathComponent(".credentials.json")
-        guard FileManager.default.fileExists(atPath: credPath),
-              let data = try? Data(contentsOf: URL(fileURLWithPath: credPath)),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw AdapterError.credentialsNotFound(
-                hint: "Run `CLAUDE_CONFIG_DIR=\(baseDir) claude` to sign in, or use Paste / Manual update."
-            )
+        if FileManager.default.fileExists(atPath: credPath),
+           let data = try? Data(contentsOf: URL(fileURLWithPath: credPath)),
+           let token = extractToken(from: data) {
+            return token
         }
 
+        // 2. For default Claude Code profile on macOS, check Keychain ("Claude Code-credentials") read-only
+        if trimmed.isEmpty, let keychainData = readClaudeKeychainCredentials(),
+           let token = extractToken(from: keychainData) {
+            return token
+        }
+
+        throw AdapterError.credentialsNotFound(
+            hint: "Run `CLAUDE_CONFIG_DIR=\(baseDir) claude` to sign in, or use Paste / Manual update."
+        )
+    }
+
+    private func extractToken(from data: Data) -> String? {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
         if let oauth = json["claudeAiOauth"] as? [String: Any],
            let accessToken = oauth["accessToken"] as? String,
            !accessToken.isEmpty {
             return accessToken
         }
-
         if let accessToken = json["accessToken"] as? String, !accessToken.isEmpty {
             return accessToken
         }
+        return nil
+    }
 
-        throw AdapterError.credentialsNotFound(
-            hint: "No `claudeAiOauth.accessToken` found in \(credPath)."
-        )
+    private func readClaudeKeychainCredentials() -> Data? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "Claude Code-credentials",
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        guard status == errSecSuccess, let data = result as? Data else {
+            return nil
+        }
+        return data
     }
 }
 

@@ -10,6 +10,16 @@ final class AppState {
     var isRefreshing: Bool = false
     var refreshingAccountIDs: Set<UUID> = []
     var refreshIntervalMinutes: Int = 15
+    var notifyOnReset: Bool {
+        didSet {
+            UserDefaults.standard.set(notifyOnReset, forKey: "notifyOnReset")
+            if notifyOnReset {
+                NotificationManager.shared.requestAuthorizationIfNeeded()
+            }
+            NotificationManager.shared.syncResetReminders(for: accounts, enabled: notifyOnReset)
+        }
+    }
+    var launchAtLogin: Bool = false
 
     private let store: AccountStore
     private let registry: AdapterRegistry
@@ -21,8 +31,22 @@ final class AppState {
     ) {
         self.store = store
         self.registry = registry
+        self.notifyOnReset = UserDefaults.standard.object(forKey: "notifyOnReset") as? Bool ?? true
+        self.launchAtLogin = LaunchAtLoginManager.shared.isEnabled
         loadAccounts()
+        if notifyOnReset {
+            NotificationManager.shared.requestAuthorizationIfNeeded()
+            NotificationManager.shared.syncResetReminders(for: accounts, enabled: true)
+        }
         startAutoRefreshLoop()
+    }
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        if LaunchAtLoginManager.shared.setEnabled(enabled) {
+            launchAtLogin = LaunchAtLoginManager.shared.isEnabled
+        } else {
+            launchAtLogin = LaunchAtLoginManager.shared.isEnabled
+        }
     }
 
     var filteredAccounts: [Account] {
@@ -87,6 +111,7 @@ final class AppState {
 
     func saveAccounts() {
         try? store.save(accounts)
+        NotificationManager.shared.syncResetReminders(for: accounts, enabled: notifyOnReset)
     }
 
     func addAccount(_ account: Account) {
@@ -144,6 +169,7 @@ final class AppState {
         defer { refreshingAccountIDs.remove(accountID) }
 
         do {
+            let wasAvailable = account.isAvailable()
             let result = try await adapter.fetchQuota(for: account)
             if let currentIdx = accounts.firstIndex(where: { $0.id == accountID }) {
                 accounts[currentIdx].buckets = result.buckets
@@ -151,6 +177,9 @@ final class AppState {
                 accounts[currentIdx].lastError = nil
                 accounts[currentIdx].lastSource = result.source
                 saveAccounts()
+                if notifyOnReset && !wasAvailable && accounts[currentIdx].isAvailable() {
+                    NotificationManager.shared.notifyBecameAvailable(account: accounts[currentIdx])
+                }
             }
         } catch {
             if let currentIdx = accounts.firstIndex(where: { $0.id == accountID }) {

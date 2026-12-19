@@ -145,17 +145,33 @@ struct MenuBarPopoverView: View {
     }
 
     private var footerBar: some View {
-        HStack {
+        HStack(spacing: 10) {
             Text("\(appState.accounts.count) account(s)")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+
             Spacer()
-            Button("Quit") {
-                NSApplication.shared.terminate(nil)
+
+            Menu {
+                Toggle("Notify on Reset", isOn: $appState.notifyOnReset)
+                if LaunchAtLoginManager.shared.isSupported {
+                    Toggle("Launch at Login", isOn: Binding(
+                        get: { appState.launchAtLogin },
+                        set: { appState.setLaunchAtLogin($0) }
+                    ))
+                }
+                Divider()
+                Button("Quit QuotaBar") {
+                    NSApplication.shared.terminate(nil)
+                }
+            } label: {
+                Image(systemName: "gearshape")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
-            .buttonStyle(.borderless)
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("Settings & Quit")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)

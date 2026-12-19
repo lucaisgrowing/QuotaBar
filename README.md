@@ -84,10 +84,11 @@ Sources/
 
 ## Roadmap
 
-- [ ] macOS native `UserNotifications` when a rate-limited account resets
+- [x] macOS native `UserNotifications` when a rate-limited account resets
+- [x] Launch at login toggle (`SMAppService`)
+- [x] macOS Keychain read-only support for default Claude Code credentials
 - [ ] Usage pace forecasting (warn before hitting 5h/weekly cap)
 - [ ] Optional Chrome extension bridge for ChatGPT/Codex web usage pages
-- [ ] Launch at login toggle (`SMAppService`)
 
 ## License
 

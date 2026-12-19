@@ -121,7 +121,7 @@ struct ProviderBadgeIcon: View {
     }
 }
 
-/// Mini brand mark for the popover header matching the macOS AppIcon motif.
+/// Mini brand mark for the popover header matching the stacked glass QuotaBar AppIcon.
 struct QuotaBarBrandIcon: View {
     var size: CGFloat = 22
 
@@ -130,32 +130,36 @@ struct QuotaBarBrandIcon: View {
             RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
                 .fill(
                     LinearGradient(
-                        colors: [Color(red: 0.08, green: 0.11, blue: 0.22), Color(red: 0.14, green: 0.12, blue: 0.32)],
+                        colors: [Color(red: 0.12, green: 0.15, blue: 0.21), Color(red: 0.07, green: 0.09, blue: 0.14)],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )
                 )
 
-            Circle()
-                .trim(from: 0.08, to: 0.82)
-                .stroke(
-                    AngularGradient(
-                        colors: [.cyan, .blue, .indigo],
-                        center: .center
-                    ),
-                    style: StrokeStyle(lineWidth: size * 0.1, lineCap: .round)
-                )
-                .rotationEffect(.degrees(-90))
-                .padding(size * 0.18)
-
-            Image(systemName: "sparkle")
-                .font(.system(size: size * 0.32, weight: .bold))
-                .foregroundStyle(.white)
+            VStack(spacing: size * 0.11) {
+                miniBar(fill: 0.84, colors: [.cyan, .blue])
+                miniBar(fill: 0.56, colors: [.orange, .yellow])
+                miniBar(fill: 0.34, colors: [.mint, .teal])
+            }
+            .padding(.horizontal, size * 0.18)
         }
         .frame(width: size, height: size)
         .overlay(
             RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                .stroke(.white.opacity(0.14), lineWidth: 0.5)
+                .stroke(.white.opacity(0.16), lineWidth: 0.5)
         )
+    }
+
+    private func miniBar(fill: CGFloat, colors: [Color]) -> some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(.white.opacity(0.14))
+                Capsule()
+                    .fill(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing))
+                    .frame(width: max(3, geo.size.width * fill))
+            }
+        }
+        .frame(height: size * 0.15)
     }
 }
