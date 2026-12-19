@@ -174,7 +174,7 @@ struct MenuBarPopoverView: View {
                     Circle()
                         .fill(LG.amber.opacity(0.16))
                         .frame(width: 28, height: 28)
-                    Image(systemName: "bell.badge.clock")
+                    Image(systemName: "bell.badge")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(LG.amber)
                 }

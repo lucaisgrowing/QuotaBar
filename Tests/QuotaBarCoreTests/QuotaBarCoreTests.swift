@@ -38,6 +38,76 @@ struct QuotaBarCoreTests {
         #expect(buckets[1].resetAt != nil)
     }
 
+    @Test("Antigravity real CLI command.data.groups schema parses weekly and 5h buckets")
+    func testAntigravityRealCLISchema() throws {
+        let json = """
+        {
+          "status": "SUCCESS",
+          "command": {
+            "name": "usage",
+            "data": {
+              "groups": [
+                {
+                  "name": "Gemini Models",
+                  "buckets": [
+                    {
+                      "id": "gemini-weekly",
+                      "name": "Weekly Limit Remaining",
+                      "window": "weekly",
+                      "remaining_fraction": 0.0034658499,
+                      "reset_time": "2026-12-24T15:38:56Z"
+                    },
+                    {
+                      "id": "gemini-5h",
+                      "name": "Five Hour Limit Remaining",
+                      "window": "5h",
+                      "remaining_fraction": 1,
+                      "reset_time": "2026-12-19T18:11:27Z"
+                    }
+                  ]
+                },
+                {
+                  "name": "Claude and GPT models",
+                  "buckets": [
+                    {
+                      "id": "3p-weekly",
+                      "name": "Weekly Limit Remaining",
+                      "window": "weekly",
+                      "remaining_fraction": 1
+                    },
+                    {
+                      "id": "3p-5h",
+                      "name": "Five Hour Limit Remaining",
+                      "window": "5h",
+                      "remaining_fraction": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+        """
+        let buckets = try AntigravityUsageParser.parse(json)
+        #expect(buckets.count == 4)
+        #expect(buckets[0].modelGroup == "Gemini")
+        #expect(buckets[0].windowType == .weekly)
+        #expect((buckets[0].usedPercent ?? 0) > 99.5)
+        #expect(buckets[0].resetAt != nil)
+
+        #expect(buckets[1].modelGroup == "Gemini")
+        #expect(buckets[1].windowType == .fiveHour)
+        #expect(buckets[1].usedPercent == 0)
+
+        #expect(buckets[2].modelGroup == "Claude & GPT")
+        #expect(buckets[2].windowType == .weekly)
+        #expect(buckets[2].usedPercent == 0)
+
+        #expect(buckets[3].modelGroup == "Claude & GPT")
+        #expect(buckets[3].windowType == .fiveHour)
+        #expect(buckets[3].usedPercent == 0)
+    }
+
     @Test("Claude OAuth usage parser extracts five_hour and seven_day")
     func testClaudeUsageParser() throws {
         let json = """

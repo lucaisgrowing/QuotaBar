@@ -73,7 +73,31 @@ public enum AntigravityUsageParser {
 
         guard let dict = json as? [String: Any] else { return [] }
 
-        // Look for known array keys first: buckets, quotas, models, groups, limits, pools
+        // 1. Official `agy usage --json` schema: command.data.groups[].buckets[]
+        if let command = dict["command"] as? [String: Any],
+           let dataObj = command["data"] as? [String: Any],
+           let groups = dataObj["groups"] as? [[String: Any]] {
+            var parsed: [QuotaBucket] = []
+            for group in groups {
+                let rawGroupName = (group["name"] as? String) ?? "Gemini"
+                let groupName = normalizeGroupName(rawGroupName)
+                if let groupBuckets = group["buckets"] as? [[String: Any]] {
+                    for (idx, item) in groupBuckets.enumerated() {
+                        if let bucket = parseItem(
+                            item,
+                            defaultModelGroup: groupName,
+                            index: parsed.count + idx,
+                            referenceDate: referenceDate
+                        ) {
+                            parsed.append(bucket)
+                        }
+                    }
+                }
+            }
+            if !parsed.isEmpty { return parsed }
+        }
+
+        // 2. Look for known top-level array keys: buckets, quotas, models, groups, limits, pools
         for key in ["buckets", "quotas", "models", "groups", "limits", "pools", "usage"] {
             if let array = dict[key] as? [[String: Any]] {
                 let parsed = array.enumerated().compactMap { idx, item in
@@ -112,13 +136,23 @@ public enum AntigravityUsageParser {
         return []
     }
 
+    private static func normalizeGroupName(_ raw: String) -> String {
+        let lower = raw.lowercased()
+        if lower.contains("gemini") { return "Gemini" }
+        if lower.contains("claude") && lower.contains("gpt") { return "Claude & GPT" }
+        if lower.contains("claude") { return "Claude" }
+        return raw
+    }
+
     private static func parseItem(
         _ item: [String: Any],
+        defaultModelGroup: String? = nil,
         defaultWindow: QuotaWindowType? = nil,
         index: Int,
         referenceDate: Date
     ) -> QuotaBucket? {
-        let modelGroup = (item["model_group"] as? String)
+        let modelGroup = defaultModelGroup
+            ?? (item["model_group"] as? String)
             ?? (item["modelGroup"] as? String)
             ?? (item["group"] as? String)
             ?? (item["model"] as? String)
@@ -131,6 +165,7 @@ public enum AntigravityUsageParser {
             ?? (item["windowType"] as? String)
             ?? (item["period"] as? String)
             ?? (item["bucket"] as? String)
+            ?? (item["name"] as? String)
             ?? ""
 
         let windowType: QuotaWindowType = defaultWindow ?? (rawWindow.isEmpty ? .fiveHour : TextQuotaParser.detectWindow(in: rawWindow))
@@ -140,8 +175,9 @@ public enum AntigravityUsageParser {
 
         guard usedPercent != nil || resetAt != nil else { return nil }
 
+        let stableID = (item["id"] as? String) ?? "\(modelGroup.lowercased())-\(windowType.rawValue)-\(index)"
         return QuotaBucket(
-            id: "\(modelGroup.lowercased())-\(windowType.rawValue)-\(index)",
+            id: stableID,
             modelGroup: modelGroup,
             windowType: windowType,
             usedPercent: usedPercent,
@@ -150,6 +186,18 @@ public enum AntigravityUsageParser {
     }
 
     private static func extractPercent(from item: [String: Any]) -> Double? {
+        for key in ["remaining_fraction", "remainingFraction"] {
+            if let num = asDouble(item[key]) {
+                let remainingPct = num <= 1.0 ? num * 100.0 : num
+                return max(0, min(100, 100 - remainingPct))
+            }
+        }
+        for key in ["used_fraction", "usedFraction"] {
+            if let num = asDouble(item[key]) {
+                let usedPct = num <= 1.0 ? num * 100.0 : num
+                return max(0, min(100, usedPct))
+            }
+        }
         for key in ["used_percent", "usedPercent", "utilization", "percent_used", "percentUsed"] {
             if let num = asDouble(item[key]) {
                 return num <= 1.0 && key == "utilization" ? num * 100.0 : num
