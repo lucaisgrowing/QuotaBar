@@ -1,24 +1,32 @@
 import SwiftUI
 import QuotaBarCore
 
+/// Inline Liquid Glass account editor (no white system `.sheet`).
+/// Every account automatically gets an isolated login profile directory by default.
 struct AccountFormView: View {
-    @Environment(\.dismiss) private var dismiss
-
     let existing: Account?
-    let onSave: (Account) -> Void
+    let onCancel: () -> Void
+    let onSave: (Account, Bool) -> Void // (account, launchLoginAfterSave)
 
     @State private var accountID: UUID
     @State private var provider: ProviderKind
     @State private var label: String
     @State private var email: String
     @State private var plan: String
-    @State private var useIsolatedProfile: Bool
+    @State private var showAdvanced: Bool = false
+    @State private var reuseSystemDefault: Bool
     @State private var profilePath: String
     @State private var cliBinaryPath: String
 
-    init(existing: Account?, onSave: @escaping (Account) -> Void) {
+    init(
+        existing: Account?,
+        onCancel: @escaping () -> Void,
+        onSave: @escaping (Account, Bool) -> Void
+    ) {
         self.existing = existing
+        self.onCancel = onCancel
         self.onSave = onSave
+
         let id = existing?.id ?? UUID()
         let prov = existing?.provider ?? .antigravity
         let existingPath = existing?.profilePath ?? ""
@@ -28,14 +36,14 @@ struct AccountFormView: View {
         _label = State(initialValue: existing?.label ?? "")
         _email = State(initialValue: existing?.email ?? "")
         _plan = State(initialValue: existing?.plan ?? "Pro")
-        _useIsolatedProfile = State(initialValue: existing == nil ? true : !existingPath.isEmpty)
+        _reuseSystemDefault = State(initialValue: existing != nil && existingPath.isEmpty)
         _profilePath = State(initialValue: existingPath.isEmpty
             ? ProfileLoginHelper.defaultIsolatedProfilePath(for: prov, accountID: id)
             : existingPath)
         _cliBinaryPath = State(initialValue: existing?.cliBinaryPath ?? "")
     }
 
-    private var previewAccount: Account {
+    private func buildAccount() -> Account {
         let trimmedLabel = label.trimmingCharacters(in: .whitespacesAndNewlines)
         return Account(
             id: accountID,
@@ -43,7 +51,7 @@ struct AccountFormView: View {
             label: trimmedLabel.isEmpty ? "\(provider.displayName) Account" : trimmedLabel,
             email: email.trimmingCharacters(in: .whitespacesAndNewlines),
             plan: plan.trimmingCharacters(in: .whitespacesAndNewlines),
-            profilePath: useIsolatedProfile ? profilePath.trimmingCharacters(in: .whitespacesAndNewlines) : "",
+            profilePath: reuseSystemDefault ? "" : profilePath.trimmingCharacters(in: .whitespacesAndNewlines),
             cliBinaryPath: cliBinaryPath.trimmingCharacters(in: .whitespacesAndNewlines),
             isEnabled: existing?.isEnabled ?? true,
             buckets: existing?.buckets ?? [],
@@ -54,70 +62,159 @@ struct AccountFormView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(existing == nil ? "添加账号" : "编辑账号")
-                .font(.headline)
-
-            Form {
-                Picker("平台", selection: $provider) {
-                    ForEach(ProviderKind.allCases) { p in
-                        Text(p.displayName).tag(p)
-                    }
-                }
-                .onChange(of: provider) { _, newProvider in
-                    if existing == nil {
-                        profilePath = ProfileLoginHelper.defaultIsolatedProfilePath(for: newProvider, accountID: accountID)
-                    }
-                }
-
-                TextField("备注名称（如 工作号 #1）", text: $label)
-                TextField("邮箱（可选）", text: $email)
-                TextField("套餐（如 Pro / Ultra / Max）", text: $plan)
-
-                Section("多账号登录隔离") {
-                    Toggle("为此账号使用独立登录目录（多账号必选）", isOn: $useIsolatedProfile)
-                    if useIsolatedProfile {
-                        TextField("Profile 目录", text: $profilePath)
-                            .font(.caption.monospaced())
-                        Text("登录时自动隔离 \(provider.profileEnvVarHint)，互不覆盖其他账号。")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        Text("将直接读取本机默认已登录的 \(provider.defaultBinaryName) 账号凭据。")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                TextField("自定义 CLI 路径（可选，默认 \(provider.defaultBinaryName)）", text: $cliBinaryPath)
-            }
-            .formStyle(.grouped)
-
+        VStack(alignment: .leading, spacing: 12) {
+            // Inline page header
             HStack {
-                Button {
-                    let acc = previewAccount
-                    onSave(acc)
-                    ProfileLoginHelper.launchLoginInTerminal(for: acc)
-                    dismiss()
-                } label: {
-                    Label("保存并打开终端登录", systemImage: "person.badge.key")
+                Button(action: onCancel) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text("返回")
+                            .font(.system(size: 12, weight: .medium))
+                    }
+                    .foregroundStyle(LG.inkPrimary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(LG.statusPillFill))
                 }
-                .help("在终端启动 \(provider.defaultBinaryName) 完成 OAuth 登录，登录完成后点刷新即可自动拉取限额 JSON")
+                .buttonStyle(.plain)
 
                 Spacer()
+                Text(existing == nil ? "添加账号" : "编辑账号")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(LG.inkPrimary)
+                Spacer()
+                Color.clear.frame(width: 52, height: 1)
+            }
 
-                Button("取消") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-
-                Button("仅保存") {
-                    onSave(previewAccount)
-                    dismiss()
+            // Provider segmented selector
+            HStack(spacing: 3) {
+                ForEach(ProviderKind.allCases) { p in
+                    let selected = provider == p
+                    Button {
+                        provider = p
+                        if existing == nil {
+                            profilePath = ProfileLoginHelper.defaultIsolatedProfilePath(for: p, accountID: accountID)
+                        }
+                    } label: {
+                        Text(p.displayName)
+                            .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
+                            .foregroundStyle(selected ? LG.inkPrimary : LG.inkSecondary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                            .background(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .fill(selected ? Color.white.opacity(0.15) : Color.clear)
+                            )
+                    }
+                    .buttonStyle(.plain)
                 }
-                .keyboardShortcut(.defaultAction)
-                .buttonStyle(.borderedProminent)
+            }
+            .padding(3)
+            .background(RoundedRectangle(cornerRadius: LG.radiusSM, style: .continuous).fill(LG.segmentTrackFill))
+            .overlay(RoundedRectangle(cornerRadius: LG.radiusSM, style: .continuous).strokeBorder(LG.cardStroke, lineWidth: 0.75))
+
+            // Account details card
+            LGInsetCard {
+                VStack(spacing: 10) {
+                    darkField(title: "备注名称", placeholder: "例如：工作号 #1", text: $label)
+                    Divider().overlay(LG.hairline)
+                    darkField(title: "邮箱（可选）", placeholder: "you@example.com", text: $email)
+                    Divider().overlay(LG.hairline)
+                    darkField(title: "套餐", placeholder: "Pro / Ultra / Max", text: $plan)
+                }
+            }
+
+            // Collapsed advanced options (multi-account isolation is automatic by default)
+            LGInsetCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    Button {
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            showAdvanced.toggle()
+                        }
+                    } label: {
+                        HStack {
+                            Text("高级选项（默认已自动独立隔离登录）")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(LG.inkSecondary)
+                            Spacer()
+                            Image(systemName: showAdvanced ? "chevron.up" : "chevron.down")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(LG.inkTertiary)
+                        }
+                    }
+                    .buttonStyle(.plain)
+
+                    if showAdvanced {
+                        Divider().overlay(LG.hairline)
+                        Toggle(isOn: $reuseSystemDefault) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("复用本机默认 CLI 登录（仅限单个主号）")
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(LG.inkPrimary)
+                                Text("不隔离目录，直接读取系统默认 \(provider.defaultBinaryName) 登录态")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(LG.inkTertiary)
+                            }
+                        }
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+
+                        Divider().overlay(LG.hairline)
+                        darkField(
+                            title: "自定义 CLI 路径",
+                            placeholder: "留空自动检测 \(provider.defaultBinaryName)",
+                            text: $cliBinaryPath
+                        )
+                    }
+                }
+            }
+
+            // Action buttons
+            HStack(spacing: 8) {
+                Button {
+                    onSave(buildAccount(), true)
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "person.badge.key")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text("保存并登录")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    .foregroundStyle(Color(red: 0.05, green: 0.06, blue: 0.06))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(LG.emerald))
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    onSave(buildAccount(), false)
+                } label: {
+                    Text("仅保存")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(LG.inkPrimary)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(LG.statusPillFill))
+                        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(LG.cardStroke, lineWidth: 0.75))
+                }
+                .buttonStyle(.plain)
             }
         }
-        .padding(16)
-        .frame(width: 440)
+        .padding(14)
+    }
+
+    private func darkField(title: String, placeholder: String, text: Binding<String>) -> some View {
+        HStack(spacing: 10) {
+            Text(title)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(LG.inkSecondary)
+                .frame(width: 82, alignment: .leading)
+            TextField(placeholder, text: text)
+                .textFieldStyle(.plain)
+                .font(.system(size: 12))
+                .foregroundStyle(LG.inkPrimary)
+        }
     }
 }

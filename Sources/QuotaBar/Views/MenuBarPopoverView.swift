@@ -1,47 +1,75 @@
 import SwiftUI
 import QuotaBarCore
 
+private enum ActivePage {
+    case main
+    case settings
+    case accountForm(Account?)
+    case quickTimer(Account)
+    case pasteQuota(Account)
+}
+
 struct MenuBarPopoverView: View {
     @Bindable var appState: AppState
-    @State private var showingAddSheet = false
-    @State private var editingAccount: Account? = nil
-    @State private var pastingAccount: Account? = nil
-    @State private var timerAccount: Account? = nil
-    @State private var showingSettingsPage = false
+    @State private var activePage: ActivePage = .main
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             let allExhausted = appState.isAllExhausted(at: context.date)
             LiquidGlassShell(aurora: allExhausted ? .warningAmber : .activeEmerald, cornerRadius: LG.radiusShell) {
                 VStack(spacing: 0) {
-                    if showingSettingsPage {
-                        settingsPage
-                    } else {
+                    switch activePage {
+                    case .main:
                         mainPage(now: context.date)
+                    case .settings:
+                        settingsPage
+                    case .accountForm(let existing):
+                        AccountFormView(
+                            existing: existing,
+                            onCancel: { goMain() },
+                            onSave: { account, launchLogin in
+                                if existing == nil {
+                                    appState.addAccount(account)
+                                } else {
+                                    appState.updateAccount(account)
+                                }
+                                goMain()
+                                if launchLogin {
+                                    ProfileLoginHelper.launchLoginInTerminal(for: account)
+                                }
+                            }
+                        )
+                    case .quickTimer(let account):
+                        QuickUnlockTimerView(
+                            account: account,
+                            onCancel: { goMain() },
+                            onSave: { fiveH, weekly in
+                                appState.setManualUnlockTimers(
+                                    for: account.id,
+                                    fiveHourUnlockAt: fiveH,
+                                    weeklyUnlockAt: weekly
+                                )
+                                goMain()
+                            }
+                        )
+                    case .pasteQuota(let account):
+                        PasteQuotaView(
+                            account: account,
+                            onCancel: { goMain() },
+                            onApply: { text in
+                                appState.applyPastedText(text, to: account.id)
+                            }
+                        )
                     }
                 }
             }
         }
         .frame(width: 392)
-        .sheet(isPresented: $showingAddSheet) {
-            AccountFormView(existing: nil) { newAccount in
-                appState.addAccount(newAccount)
-            }
-        }
-        .sheet(item: $editingAccount) { account in
-            AccountFormView(existing: account) { updated in
-                appState.updateAccount(updated)
-            }
-        }
-        .sheet(item: $pastingAccount) { account in
-            PasteQuotaView(account: account) { text in
-                appState.applyPastedText(text, to: account.id)
-            }
-        }
-        .sheet(item: $timerAccount) { account in
-            QuickUnlockTimerView(account: account) { fiveH, weekly in
-                appState.setManualUnlockTimers(for: account.id, fiveHourUnlockAt: fiveH, weeklyUnlockAt: weekly)
-            }
+    }
+
+    private func goMain() {
+        withAnimation(.easeOut(duration: 0.16)) {
+            activePage = .main
         }
     }
 
@@ -71,13 +99,19 @@ struct MenuBarPopoverView: View {
                                     Task { await appState.refreshAccount(account.id) }
                                 },
                                 onSetTimer: {
-                                    timerAccount = account
+                                    withAnimation(.easeOut(duration: 0.16)) {
+                                        activePage = .quickTimer(account)
+                                    }
                                 },
                                 onPaste: {
-                                    pastingAccount = account
+                                    withAnimation(.easeOut(duration: 0.16)) {
+                                        activePage = .pasteQuota(account)
+                                    }
                                 },
                                 onEdit: {
-                                    editingAccount = account
+                                    withAnimation(.easeOut(duration: 0.16)) {
+                                        activePage = .accountForm(account)
+                                    }
                                 },
                                 onDelete: {
                                     appState.deleteAccount(account)
@@ -123,12 +157,14 @@ struct MenuBarPopoverView: View {
                 }
 
                 headerIconButton(systemName: "plus", help: "添加账号") {
-                    showingAddSheet = true
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        activePage = .accountForm(nil)
+                    }
                 }
 
                 headerIconButton(systemName: "gearshape", help: "设置") {
-                    withAnimation(.easeOut(duration: 0.18)) {
-                        showingSettingsPage = true
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        activePage = .settings
                     }
                 }
             }
@@ -243,7 +279,9 @@ struct MenuBarPopoverView: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 12)
                 Button {
-                    showingAddSheet = true
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        activePage = .accountForm(nil)
+                    }
                 } label: {
                     Text("添加第一个账号")
                         .font(.system(size: 12, weight: .semibold))
@@ -291,9 +329,7 @@ struct MenuBarPopoverView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Button {
-                    withAnimation(.easeOut(duration: 0.18)) {
-                        showingSettingsPage = false
-                    }
+                    goMain()
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "chevron.left")

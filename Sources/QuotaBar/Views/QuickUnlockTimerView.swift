@@ -1,11 +1,10 @@
 import SwiftUI
 import QuotaBarCore
 
-/// Quick sheet to manually set 5-hour and/or weekly unlock times for an account.
+/// Inline Liquid Glass view to manually set 5-hour and/or weekly unlock times.
 struct QuickUnlockTimerView: View {
-    @Environment(\.dismiss) private var dismiss
-
     let account: Account
+    let onCancel: () -> Void
     let onSave: (Date?, Date?) -> Void
 
     @State private var enableFiveHour: Bool
@@ -13,8 +12,13 @@ struct QuickUnlockTimerView: View {
     @State private var enableWeekly: Bool
     @State private var weeklyUnlockAt: Date
 
-    init(account: Account, onSave: @escaping (Date?, Date?) -> Void) {
+    init(
+        account: Account,
+        onCancel: @escaping () -> Void,
+        onSave: @escaping (Date?, Date?) -> Void
+    ) {
         self.account = account
+        self.onCancel = onCancel
         self.onSave = onSave
 
         let existing5h = account.buckets.first(where: { $0.windowType == .fiveHour })?.resetAt
@@ -27,67 +31,102 @@ struct QuickUnlockTimerView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("设置限额解锁时间 — \(account.label)")
-                .font(.headline)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Button(action: onCancel) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text("返回")
+                            .font(.system(size: 12, weight: .medium))
+                    }
+                    .foregroundStyle(LG.inkPrimary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(LG.statusPillFill))
+                }
+                .buttonStyle(.plain)
 
-            Form {
-                Section("5 小时限额") {
-                    Toggle("记录 5 小时解锁时间", isOn: $enableFiveHour)
+                Spacer()
+                Text("解锁定时 · \(account.label)")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(LG.inkPrimary)
+                    .lineLimit(1)
+                Spacer()
+                Color.clear.frame(width: 52, height: 1)
+            }
+
+            LGInsetCard {
+                VStack(alignment: .leading, spacing: 9) {
+                    Toggle("5 小时限额解锁时间", isOn: $enableFiveHour)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(LG.inkPrimary)
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+
                     if enableFiveHour {
                         DatePicker("解锁时间", selection: $fiveHourUnlockAt, in: Date()...)
-                        HStack(spacing: 8) {
-                            Button("+5 小时") {
-                                fiveHourUnlockAt = Date().addingTimeInterval(5 * 3600)
-                            }
-                            Button("+3 小时") {
-                                fiveHourUnlockAt = Date().addingTimeInterval(3 * 3600)
-                            }
-                            Button("+1 小时") {
-                                fiveHourUnlockAt = Date().addingTimeInterval(1 * 3600)
-                            }
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(LG.inkSecondary)
+
+                        HStack(spacing: 6) {
+                            quickChip("+5 小时") { fiveHourUnlockAt = Date().addingTimeInterval(5 * 3600) }
+                            quickChip("+3 小时") { fiveHourUnlockAt = Date().addingTimeInterval(3 * 3600) }
+                            quickChip("+1 小时") { fiveHourUnlockAt = Date().addingTimeInterval(1 * 3600) }
                         }
-                        .controlSize(.small)
                     }
                 }
+            }
 
-                Section("周限额") {
-                    Toggle("记录周限额解锁时间", isOn: $enableWeekly)
+            LGInsetCard {
+                VStack(alignment: .leading, spacing: 9) {
+                    Toggle("周限额解锁时间", isOn: $enableWeekly)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(LG.inkPrimary)
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+
                     if enableWeekly {
                         DatePicker("解锁时间", selection: $weeklyUnlockAt, in: Date()...)
-                        HStack(spacing: 8) {
-                            Button("+7 天") {
-                                weeklyUnlockAt = Date().addingTimeInterval(7 * 86_400)
-                            }
-                            Button("+3 天") {
-                                weeklyUnlockAt = Date().addingTimeInterval(3 * 86_400)
-                            }
-                            Button("+1 天") {
-                                weeklyUnlockAt = Date().addingTimeInterval(86_400)
-                            }
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(LG.inkSecondary)
+
+                        HStack(spacing: 6) {
+                            quickChip("+7 天") { weeklyUnlockAt = Date().addingTimeInterval(7 * 86_400) }
+                            quickChip("+3 天") { weeklyUnlockAt = Date().addingTimeInterval(3 * 86_400) }
+                            quickChip("+1 天") { weeklyUnlockAt = Date().addingTimeInterval(86_400) }
                         }
-                        .controlSize(.small)
                     }
                 }
             }
-            .formStyle(.grouped)
 
-            HStack {
-                Spacer()
-                Button("取消") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button("保存并开启到期提醒") {
-                    onSave(
-                        enableFiveHour ? fiveHourUnlockAt : nil,
-                        enableWeekly ? weeklyUnlockAt : nil
-                    )
-                    dismiss()
-                }
-                .keyboardShortcut(.defaultAction)
-                .buttonStyle(.borderedProminent)
+            Button {
+                onSave(
+                    enableFiveHour ? fiveHourUnlockAt : nil,
+                    enableWeekly ? weeklyUnlockAt : nil
+                )
+            } label: {
+                Text("保存并开启到期提醒")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color(red: 0.05, green: 0.06, blue: 0.06))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(LG.emerald))
             }
+            .buttonStyle(.plain)
         }
-        .padding(16)
-        .frame(width: 400)
+        .padding(14)
+    }
+
+    private func quickChip(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(LG.inkPrimary)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(Color.white.opacity(0.10)))
+        }
+        .buttonStyle(.plain)
     }
 }
