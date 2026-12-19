@@ -161,17 +161,17 @@ final class StatusBarController: NSObject {
         var originX = visible.maxX - width - margin
         let originY = visible.maxY - height - 8
 
-        // If the status item button is actually visible on the right half of the menu bar
-        // (not overflowed behind the MacBook notch onto the left side), center below it.
+        // Center cleanly below the status item button whenever it has a valid on-screen menu-bar frame
+        // (supports both right-half icons and left-expanded icons via Ice/Bartender `>>`).
         if let button = statusItem.button,
            let btnWindow = button.window {
             let btnFrame = btnWindow.frame
-            let isVisibleOnRightMenuBar = btnFrame.width > 0
-                && btnFrame.origin.y >= visible.maxY - 40
-                && btnFrame.midX >= visible.midX
+            let isValidMenuBarFrame = btnFrame.width > 0
+                && btnFrame.origin.y >= visible.maxY - 45
+                && btnFrame.midX > visible.minX
                 && btnFrame.midX < visible.maxX
 
-            if isVisibleOnRightMenuBar {
+            if isValidMenuBarFrame {
                 originX = btnFrame.midX - width / 2
             }
         }
