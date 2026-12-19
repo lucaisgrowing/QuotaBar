@@ -7,60 +7,22 @@ struct MenuBarPopoverView: View {
     @State private var editingAccount: Account? = nil
     @State private var pastingAccount: Account? = nil
     @State private var timerAccount: Account? = nil
+    @State private var showingSettingsPage = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            headerBar
-            Divider()
-            providerFilterBar
-            Divider()
-
-            TimelineView(.periodic(from: .now, by: 30)) { context in
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            let allExhausted = appState.isAllExhausted(at: context.date)
+            LiquidGlassShell(aurora: allExhausted ? .warningAmber : .activeEmerald, cornerRadius: 0) {
                 VStack(spacing: 0) {
-                    if let next = appState.nextUnlockSummary(at: context.date) {
-                        nextUnlockBanner(account: next.account, bucket: next.bucket, now: context.date)
-                        Divider()
-                    }
-
-                    if appState.filteredAccounts.isEmpty {
-                        emptyStateView
+                    if showingSettingsPage {
+                        settingsPage
                     } else {
-                        ScrollView {
-                            LazyVStack(spacing: 10) {
-                                ForEach(appState.filteredAccounts) { account in
-                                    AccountCardView(
-                                        account: account,
-                                        now: context.date,
-                                        isRefreshing: appState.refreshingAccountIDs.contains(account.id),
-                                        onRefresh: {
-                                            Task { await appState.refreshAccount(account.id) }
-                                        },
-                                        onSetTimer: {
-                                            timerAccount = account
-                                        },
-                                        onPaste: {
-                                            pastingAccount = account
-                                        },
-                                        onEdit: {
-                                            editingAccount = account
-                                        },
-                                        onDelete: {
-                                            appState.deleteAccount(account)
-                                        }
-                                    )
-                                }
-                            }
-                            .padding(12)
-                        }
-                        .frame(maxHeight: 400)
+                        mainPage(now: context.date)
                     }
                 }
             }
-
-            Divider()
-            footerBar
         }
-        .frame(width: 390)
+        .frame(width: 392)
         .sheet(isPresented: $showingAddSheet) {
             AccountFormView(existing: nil) { newAccount in
                 appState.addAccount(newAccount)
@@ -83,136 +45,331 @@ struct MenuBarPopoverView: View {
         }
     }
 
-    private func nextUnlockBanner(account: Account, bucket: QuotaBucket, now: Date) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "bell.badge.clock")
-                .foregroundStyle(.orange)
-                .font(.caption)
-            Text("下次解锁: \(account.label) (\(bucket.windowType.shortLabel))")
-                .font(.caption.weight(.medium))
-                .lineLimit(1)
-            Spacer()
-            Text("\(bucket.unlockClockText(relativeTo: now)) · \(bucket.countdownText(relativeTo: now))")
-                .font(.caption.monospacedDigit().weight(.semibold))
-                .foregroundStyle(.orange)
+    // MARK: - Main Page
+
+    private func mainPage(now: Date) -> some View {
+        VStack(spacing: 10) {
+            headerBar(now: now)
+
+            if let next = appState.nextUnlockSummary(at: now) {
+                nextUnlockCard(account: next.account, bucket: next.bucket, now: now)
+            }
+
+            providerSegmentedBar
+
+            if appState.filteredAccounts.isEmpty {
+                emptyStateCard
+            } else {
+                ScrollView(.vertical, showsIndicators: false) {
+                    LazyVStack(spacing: 8) {
+                        ForEach(appState.filteredAccounts) { account in
+                            AccountCardView(
+                                account: account,
+                                now: now,
+                                isRefreshing: appState.refreshingAccountIDs.contains(account.id),
+                                onRefresh: {
+                                    Task { await appState.refreshAccount(account.id) }
+                                },
+                                onSetTimer: {
+                                    timerAccount = account
+                                },
+                                onPaste: {
+                                    pastingAccount = account
+                                },
+                                onEdit: {
+                                    editingAccount = account
+                                },
+                                onDelete: {
+                                    appState.deleteAccount(account)
+                                }
+                            )
+                        }
+                    }
+                    .padding(.bottom, 2)
+                }
+                .frame(maxHeight: 380)
+            }
+
+            footerBar
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .background(Color.orange.opacity(0.08))
+        .padding(14)
     }
 
-    private var headerBar: some View {
-        HStack {
-            HStack(spacing: 7) {
-                QuotaBarBrandIcon(size: 22)
+    private func headerBar(now: Date) -> some View {
+        let enabled = appState.accounts.filter(\.isEnabled)
+        let available = enabled.filter { $0.isAvailable(at: now) }.count
+
+        return HStack(spacing: 8) {
+            QuotaBarBrandIcon(size: 24)
+
+            VStack(alignment: .leading, spacing: 1) {
                 Text("QuotaBar")
-                    .font(.headline)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(LG.inkPrimary)
+                Text(enabled.isEmpty ? "Multi-Account Reset Tracker" : "\(available)/\(enabled.count) 账号可用")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(LG.inkSecondary)
             }
 
             Spacer()
 
-            Button {
-                Task { await appState.refreshAll() }
-            } label: {
-                if appState.isRefreshing {
-                    ProgressView()
-                        .controlSize(.small)
-                } else {
-                    Image(systemName: "arrow.clockwise")
+            HStack(spacing: 6) {
+                headerIconButton(
+                    systemName: "arrow.clockwise",
+                    help: "全部刷新",
+                    isSpinning: appState.isRefreshing
+                ) {
+                    Task { await appState.refreshAll() }
+                }
+
+                headerIconButton(systemName: "plus", help: "添加账号") {
+                    showingAddSheet = true
+                }
+
+                headerIconButton(systemName: "gearshape", help: "设置") {
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        showingSettingsPage = true
+                    }
                 }
             }
-            .buttonStyle(.borderless)
-            .help("Refresh all accounts")
-            .disabled(appState.isRefreshing)
-
-            Button {
-                showingAddSheet = true
-            } label: {
-                Image(systemName: "plus.circle.fill")
-            }
-            .buttonStyle(.borderless)
-            .help("Add account")
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
     }
 
-    private var providerFilterBar: some View {
-        HStack(spacing: 6) {
-            FilterPill(title: "All", isSelected: appState.selectedProvider == nil) {
+    private func headerIconButton(
+        systemName: String,
+        help: String,
+        isSpinning: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Group {
+                if isSpinning {
+                    ProgressView()
+                        .controlSize(.mini)
+                } else {
+                    Image(systemName: systemName)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(LG.inkPrimary)
+                }
+            }
+            .frame(width: 26, height: 26)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(LG.statusPillFill)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(LG.cardStroke, lineWidth: 0.75)
+            )
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .disabled(isSpinning)
+    }
+
+    private func nextUnlockCard(account: Account, bucket: QuotaBucket, now: Date) -> some View {
+        LGInsetCard(cornerRadius: LG.radiusMD) {
+            HStack(spacing: 10) {
+                ZStack {
+                    Circle()
+                        .fill(LG.amber.opacity(0.16))
+                        .frame(width: 28, height: 28)
+                    Image(systemName: "bell.badge.clock")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(LG.amber)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("下次解锁 · \(account.label)")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(LG.inkPrimary)
+                        .lineLimit(1)
+                    Text("\(account.provider.displayName) · \(bucket.windowType.shortLabel) 限额")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(LG.inkSecondary)
+                }
+
+                Spacer()
+
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(bucket.unlockClockText(relativeTo: now))
+                        .font(.system(size: 13, weight: .bold).monospacedDigit())
+                        .foregroundStyle(LG.amber)
+                    Text("剩余 \(bucket.countdownText(relativeTo: now))")
+                        .font(.system(size: 10).monospacedDigit())
+                        .foregroundStyle(LG.inkSecondary)
+                }
+            }
+        }
+    }
+
+    private var providerSegmentedBar: some View {
+        HStack(spacing: 3) {
+            SegmentTab(title: "全部", isSelected: appState.selectedProvider == nil) {
                 appState.selectedProvider = nil
             }
             ForEach(ProviderKind.allCases) { provider in
-                FilterPill(
+                SegmentTab(
                     title: provider.displayName,
                     isSelected: appState.selectedProvider == provider
                 ) {
                     appState.selectedProvider = provider
                 }
             }
-            Spacer()
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(3)
+        .background(
+            RoundedRectangle(cornerRadius: LG.radiusSM, style: .continuous)
+                .fill(LG.segmentTrackFill)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: LG.radiusSM, style: .continuous)
+                .strokeBorder(LG.cardStroke, lineWidth: 0.75)
+        )
     }
 
-    private var emptyStateView: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "tray")
-                .font(.system(size: 28))
-                .foregroundStyle(.secondary)
-            Text("No accounts tracked yet")
-                .font(.subheadline.weight(.medium))
-            Text("Add your Antigravity, Claude, or OpenAI accounts to monitor 5-hour and weekly reset timers.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 24)
-            Button("Add Account") {
-                showingAddSheet = true
+    private var emptyStateCard: some View {
+        LGInsetCard(cornerRadius: LG.radiusLG) {
+            VStack(spacing: 10) {
+                Image(systemName: "clock.badge.checkmark")
+                    .font(.system(size: 26))
+                    .foregroundStyle(LG.emerald)
+                Text("还没有添加账号")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(LG.inkPrimary)
+                Text("添加多个 Antigravity / Claude / OpenAI 账号，统一查看 5 小时与周限额解锁时间并开启到期提醒。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(LG.inkSecondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 12)
+                Button {
+                    showingAddSheet = true
+                } label: {
+                    Text("添加第一个账号")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color(red: 0.06, green: 0.06, blue: 0.06))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(LG.emerald))
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 20)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 36)
     }
 
     private var footerBar: some View {
-        HStack(spacing: 10) {
-            Text("\(appState.accounts.count) account(s)")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
+        HStack {
+            Text("本地存储 · 隐私安全")
+                .font(.system(size: 10.5))
+                .foregroundStyle(LG.inkTertiary)
             Spacer()
-
-            Menu {
-                Toggle("Notify on Reset", isOn: $appState.notifyOnReset)
-                if LaunchAtLoginManager.shared.isSupported {
-                    Toggle("Launch at Login", isOn: Binding(
-                        get: { appState.launchAtLogin },
-                        set: { appState.setLaunchAtLogin($0) }
-                    ))
-                }
-                Divider()
-                Button("Quit QuotaBar") {
-                    NSApplication.shared.terminate(nil)
-                }
-            } label: {
-                Image(systemName: "gearshape")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            Button("退出") {
+                NSApplication.shared.terminate(nil)
             }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            .help("Settings & Quit")
+            .buttonStyle(.plain)
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(LG.inkSecondary)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.top, 2)
+    }
+
+    // MARK: - Inline Settings Page (tokens-menubar style)
+
+    private var settingsPage: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Button {
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        showingSettingsPage = false
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text("返回")
+                            .font(.system(size: 12, weight: .medium))
+                    }
+                    .foregroundStyle(LG.inkPrimary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(LG.statusPillFill))
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+                Text("设置")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(LG.inkPrimary)
+                Spacer()
+                Color.clear.frame(width: 52, height: 1)
+            }
+
+            LGInsetCard {
+                VStack(spacing: 10) {
+                    Toggle(isOn: $appState.notifyOnReset) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("限额解锁通知")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(LG.inkPrimary)
+                            Text("5 小时或周限额重置时推送 macOS 提醒")
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(LG.inkSecondary)
+                        }
+                    }
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+
+                    if LaunchAtLoginManager.shared.isSupported {
+                        Divider().overlay(LG.hairline)
+                        Toggle(isOn: Binding(
+                            get: { appState.launchAtLogin },
+                            set: { appState.setLaunchAtLogin($0) }
+                        )) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("开机自动启动")
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundStyle(LG.inkPrimary)
+                                Text("登录 macOS 时自动驻留菜单栏")
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(LG.inkSecondary)
+                            }
+                        }
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                    }
+                }
+            }
+
+            LGInsetCard {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("QuotaBar v0.1.0")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(LG.inkPrimary)
+                        Text("开源多账号 AI 限额追踪 · MIT License")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(LG.inkSecondary)
+                    }
+                    Spacer()
+                    Button("退出应用") {
+                        NSApplication.shared.terminate(nil)
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(LG.coral)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(LG.coral.opacity(0.15)))
+                }
+            }
+        }
+        .padding(14)
     }
 }
 
-private struct FilterPill: View {
+private struct SegmentTab: View {
     let title: String
     let isSelected: Bool
     let action: () -> Void
@@ -220,14 +377,14 @@ private struct FilterPill: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.caption.weight(isSelected ? .semibold : .regular))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
+                .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
+                .foregroundStyle(isSelected ? LG.inkPrimary : LG.inkSecondary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 5)
                 .background(
-                    Capsule()
-                        .fill(isSelected ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.1))
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(isSelected ? Color.white.opacity(0.14) : Color.clear)
                 )
-                .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
         }
         .buttonStyle(.plain)
     }
@@ -244,139 +401,140 @@ private struct AccountCardView: View {
     let onDelete: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 8) {
-                ProviderBadgeIcon(provider: account.provider, size: 26)
+        let available = account.isAvailable(at: now)
+        let accent = LG.providerColor(account.provider)
 
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 6) {
-                        Text(account.label)
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
-                        if !account.plan.isEmpty {
-                            Text(account.plan)
-                                .font(.caption2)
+        LGInsetCard(cornerRadius: LG.radiusLG) {
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(alignment: .center, spacing: 8) {
+                    Circle()
+                        .fill(available ? LG.emerald : LG.coral)
+                        .frame(width: 7, height: 7)
+                        .shadow(color: (available ? LG.emerald : LG.coral).opacity(0.6), radius: 3)
+
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 6) {
+                            Text(account.label)
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(LG.inkPrimary)
+                                .lineLimit(1)
+
+                            Text(account.provider.displayName)
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundStyle(accent)
                                 .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(Capsule().fill(Color.secondary.opacity(0.14)))
-                                .foregroundStyle(.secondary)
+                                .padding(.vertical, 1.5)
+                                .background(Capsule().fill(accent.opacity(0.14)))
+
+                            if !account.plan.isEmpty {
+                                Text(account.plan)
+                                    .font(.system(size: 9.5, weight: .medium))
+                                    .foregroundStyle(LG.inkSecondary)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1.5)
+                                    .background(Capsule().fill(Color.white.opacity(0.08)))
+                            }
+                        }
+                        if !account.email.isEmpty {
+                            Text(account.email)
+                                .font(.system(size: 10))
+                                .foregroundStyle(LG.inkTertiary)
+                                .lineLimit(1)
                         }
                     }
-                    if !account.email.isEmpty {
-                        Text(account.email)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+
+                    Spacer()
+
+                    HStack(spacing: 6) {
+                        Button(action: onSetTimer) {
+                            Image(systemName: "clock.badge.plus")
+                                .font(.system(size: 11))
+                                .foregroundStyle(LG.inkSecondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help("设置 5h / 周解锁时间")
+
+                        Button(action: onRefresh) {
+                            if isRefreshing {
+                                ProgressView().controlSize(.mini)
+                            } else {
+                                Image(systemName: "arrow.clockwise")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(LG.inkSecondary)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .help("自动同步限额")
+
+                        Menu {
+                            Button("设置 5h / 周解锁时间…", action: onSetTimer)
+                            Button("粘贴 CLI / 报错文本解析…", action: onPaste)
+                            Button("编辑账号…", action: onEdit)
+                            Divider()
+                            Button("删除", role: .destructive, action: onDelete)
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(LG.inkSecondary)
+                                .frame(width: 18, height: 18)
+                        }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
                     }
                 }
 
-                Spacer()
-
-                statusDot
-
-                Button(action: onSetTimer) {
-                    Image(systemName: "clock.badge.plus")
-                        .font(.caption)
-                }
-                .buttonStyle(.borderless)
-                .help("设置 5小时/周限额解锁时间")
-
-                Button(action: onRefresh) {
-                    if isRefreshing {
-                        ProgressView().controlSize(.mini)
-                    } else {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.caption)
+                if account.buckets.isEmpty {
+                    HStack {
+                        Text("暂无限额记录，点击右侧时钟设置解锁时间或点刷新同步")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(LG.inkTertiary)
+                        Spacer()
+                    }
+                } else {
+                    VStack(spacing: 7) {
+                        ForEach(account.buckets) { bucket in
+                            QuotaBucketRow(bucket: bucket, accent: accent, now: now)
+                        }
                     }
                 }
-                .buttonStyle(.borderless)
-                .help("自动同步限额")
 
-                Menu {
-                    Button("设置 5h / 周解锁时间…", action: onSetTimer)
-                    Button("粘贴 CLI / 报错文本解析…", action: onPaste)
-                    Button("编辑账号…", action: onEdit)
-                    Divider()
-                    Button("删除", role: .destructive, action: onDelete)
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.caption)
-                }
-                .menuStyle(.borderlessButton)
-                .frame(width: 18)
-            }
-
-            if account.buckets.isEmpty {
-                Text("No quota data yet — click refresh or paste CLI output.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else {
-                VStack(spacing: 6) {
-                    ForEach(account.buckets) { bucket in
-                        QuotaBucketRow(bucket: bucket, now: now)
-                    }
+                if let err = account.lastError, !err.isEmpty {
+                    Text(err)
+                        .font(.system(size: 10))
+                        .foregroundStyle(LG.amber)
+                        .lineLimit(2)
                 }
             }
-
-            if let err = account.lastError, !err.isEmpty {
-                Text(err)
-                    .font(.caption2)
-                    .foregroundStyle(.orange)
-                    .lineLimit(2)
-            }
-
-            if let synced = account.lastSyncedAt {
-                Text("Updated \(synced.formatted(.relative(presentation: .named))) via \(account.lastSource.rawValue)")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            }
-        }
-        .padding(10)
-        .background(
-            RoundedRectangle(cornerRadius: 10)
-                .fill(Color(nsColor: .controlBackgroundColor))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-        )
-    }
-
-    private var statusDot: some View {
-        Circle()
-            .fill(account.isAvailable(at: now) ? Color.green : Color.red)
-            .frame(width: 7, height: 7)
-            .help(account.isAvailable(at: now) ? "Available" : "Rate-limited")
-    }
-
-    private var providerColor: Color {
-        switch account.provider {
-        case .antigravity: return .blue
-        case .claude: return .orange
-        case .openai: return .green
         }
     }
 }
 
 private struct QuotaBucketRow: View {
     let bucket: QuotaBucket
+    let accent: Color
     let now: Date
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack {
-                Text("\(bucket.modelGroup) · \(bucket.windowType.shortLabel)")
-                    .font(.caption.weight(.medium))
+        let barTint = tintColor(for: bucket.usedPercent)
+
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("\(bucket.windowType.shortLabel) · \(bucket.modelGroup)")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(LG.inkPrimary)
+
                 Spacer()
+
                 if let used = bucket.usedPercent {
-                    Text("\(Int(used.rounded()))% used")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(barColor(for: used))
+                    Text("\(Int(used.rounded()))%")
+                        .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(barTint)
                 }
+
                 if bucket.resetAt != nil {
                     Text("\(bucket.unlockClockText(relativeTo: now)) 解锁 · \(bucket.countdownText(relativeTo: now))")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 10.5).monospacedDigit())
+                        .foregroundStyle(LG.inkSecondary)
                 }
             }
 
@@ -384,10 +542,16 @@ private struct QuotaBucketRow: View {
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
                         Capsule()
-                            .fill(Color.secondary.opacity(0.16))
+                            .fill(Color.white.opacity(0.09))
                         Capsule()
-                            .fill(barColor(for: used))
-                            .frame(width: max(4, geo.size.width * CGFloat(used / 100.0)))
+                            .fill(
+                                LinearGradient(
+                                    colors: [barTint.opacity(0.85), barTint],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                            .frame(width: max(5, geo.size.width * CGFloat(used / 100.0)))
                     }
                 }
                 .frame(height: 5)
@@ -395,9 +559,10 @@ private struct QuotaBucketRow: View {
         }
     }
 
-    private func barColor(for used: Double) -> Color {
-        if used >= 90 { return .red }
-        if used >= 75 { return .orange }
-        return .accentColor
+    private func tintColor(for used: Double?) -> Color {
+        guard let used else { return accent }
+        if used >= 95 { return LG.coral }
+        if used >= 75 { return LG.amber }
+        return accent
     }
 }

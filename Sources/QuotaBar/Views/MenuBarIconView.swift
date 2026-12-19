@@ -112,45 +112,43 @@ struct ProviderBadgeIcon: View {
     }
 }
 
-/// Mini brand mark for the popover header matching the porcelain timer + dual-ring AppIcon.
+/// Mini brand mark for the popover header matching the dark-teal luminous `tokens-menubar` aesthetic.
 struct QuotaBarBrandIcon: View {
-    var size: CGFloat = 22
+    var size: CGFloat = 24
 
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
                 .fill(
                     LinearGradient(
-                        colors: [Color(red: 0.97, green: 0.98, blue: 0.99), Color(red: 0.88, green: 0.91, blue: 0.94)],
+                        colors: [Color(red: 0.11, green: 0.19, blue: 0.20), Color(red: 0.04, green: 0.08, blue: 0.09)],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )
                 )
 
-            // Outer 5h blue arc
+            RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
+                .stroke(Color.white.opacity(0.08), lineWidth: 0.6)
+                .padding(size * 0.12)
+
             Circle()
                 .trim(from: 0.0, to: 0.72)
-                .stroke(Color.blue, style: StrokeStyle(lineWidth: size * 0.09, lineCap: .round))
+                .stroke(
+                    LinearGradient(colors: [LG.emerald, LG.cyan], startPoint: .topLeading, endPoint: .bottomTrailing),
+                    style: StrokeStyle(lineWidth: size * 0.09, lineCap: .round)
+                )
                 .rotationEffect(.degrees(-90))
-                .padding(size * 0.16)
+                .padding(size * 0.24)
+                .shadow(color: LG.emerald.opacity(0.45), radius: 2)
 
-            // Inner weekly orange arc
-            Circle()
-                .trim(from: 0.0, to: 0.48)
-                .stroke(Color.orange, style: StrokeStyle(lineWidth: size * 0.08, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .padding(size * 0.30)
-
-            // Tiny clock hand
-            Rectangle()
-                .fill(Color(white: 0.2))
-                .frame(width: size * 0.07, height: size * 0.26)
-                .offset(y: -size * 0.09)
+            Image(systemName: "clock")
+                .font(.system(size: size * 0.26, weight: .bold))
+                .foregroundStyle(Color.white.opacity(0.92))
         }
         .frame(width: size, height: size)
         .overlay(
             RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                .stroke(Color.black.opacity(0.12), lineWidth: 0.5)
+                .stroke(Color.white.opacity(0.14), lineWidth: 0.6)
         )
     }
 }
