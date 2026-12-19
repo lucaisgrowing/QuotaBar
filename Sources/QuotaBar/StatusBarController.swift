@@ -3,23 +3,38 @@ import SwiftUI
 import Observation
 import QuotaBarCore
 
-/// Native AppKit `NSStatusItem` + `NSPopover` controller so left-click opens the
-/// Liquid Glass popover and right-click opens a standard macOS context menu (with Quit ⌘Q).
+/// Borderless floating `NSPanel` (inspired by `tokens-menubar`'s LiquidGlassPanel)
+/// so there are zero gray NSPopover margins, zero awkward arrows, and clean top-right
+/// fallback positioning even if the status item is behind a MacBook notch.
+private final class FloatingQuotaPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
 @MainActor
 final class StatusBarController: NSObject {
     private let appState: AppState
     private let statusItem: NSStatusItem
-    private let popover: NSPopover
+    private let panel: FloatingQuotaPanel
+    private let hostingController: NSHostingController<MenuBarPopoverView>
     private var contextMenu: NSMenu
+    private var globalClickMonitor: Any?
+    private var localKeyMonitor: Any?
 
     init(appState: AppState) {
         self.appState = appState
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        self.popover = NSPopover()
+        self.hostingController = NSHostingController(rootView: MenuBarPopoverView(appState: appState))
+        self.panel = FloatingQuotaPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 392, height: 320),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
         self.contextMenu = NSMenu()
         super.init()
 
-        configurePopover()
+        configurePanel()
         configureContextMenu()
         configureStatusButton()
         statusItem.isVisible = true
@@ -27,13 +42,19 @@ final class StatusBarController: NSObject {
         observeState()
     }
 
-    private func configurePopover() {
-        popover.behavior = .transient
-        popover.animates = true
-        let hosting = NSHostingController(rootView: MenuBarPopoverView(appState: appState))
-        hosting.view.wantsLayer = true
-        hosting.view.layer?.backgroundColor = NSColor.clear.cgColor
-        popover.contentViewController = hosting
+    private func configurePanel() {
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.level = .popUpMenu
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        panel.isMovableByWindowBackground = false
+        panel.hidesOnDeactivate = false
+
+        hostingController.sizingOptions = [.preferredContentSize]
+        hostingController.view.wantsLayer = true
+        hostingController.view.layer?.backgroundColor = NSColor.clear.cgColor
+        panel.contentViewController = hostingController
     }
 
     private func configureContextMenu() {
@@ -88,35 +109,108 @@ final class StatusBarController: NSObject {
 
     @objc private func handleStatusItemClick(_ sender: NSStatusBarButton) {
         guard let event = NSApp.currentEvent else {
-            togglePopover()
+            togglePanel()
             return
         }
 
         if event.type == .rightMouseUp || (event.type == .leftMouseUp && event.modifierFlags.contains(.control)) {
-            if popover.isShown {
-                popover.performClose(nil)
-            }
+            closePanel()
             statusItem.menu = contextMenu
             statusItem.button?.performClick(nil)
             statusItem.menu = nil
         } else {
-            togglePopover()
+            togglePanel()
         }
     }
 
     @objc func openPopover() {
         statusItem.isVisible = true
-        if !popover.isShown, let button = statusItem.button {
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            NSApp.activate(ignoringOtherApps: true)
+        positionPanelUnderMenuBar()
+        panel.orderFrontRegardless()
+        panel.makeKey()
+        NSApp.activate(ignoringOtherApps: true)
+        installDismissMonitors()
+    }
+
+    func closePanel() {
+        guard panel.isVisible else { return }
+        // Don't dismiss while a SwiftUI sheet (Add Account / Timer / Paste) is attached to the panel
+        if panel.attachedSheet != nil { return }
+        panel.orderOut(nil)
+        removeDismissMonitors()
+    }
+
+    private func togglePanel() {
+        if panel.isVisible {
+            closePanel()
+        } else {
+            openPopover()
         }
     }
 
-    private func togglePopover() {
-        if popover.isShown {
-            popover.performClose(nil)
-        } else {
-            openPopover()
+    private func positionPanelUnderMenuBar() {
+        hostingController.view.layoutSubtreeIfNeeded()
+        let fitting = hostingController.view.fittingSize
+        let width: CGFloat = 392
+        let height = max(160, min(620, fitting.height))
+
+        let screen = statusItem.button?.window?.screen ?? NSScreen.main ?? NSScreen.screens.first
+        let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let margin: CGFloat = 10
+
+        // Default fallback: cleanly pinned at top-right right below the menu bar (never bottom-left!)
+        var originX = visible.maxX - width - margin
+        let originY = visible.maxY - height - 8
+
+        // If the status item button has a valid on-screen menu-bar frame, center below it
+        if let button = statusItem.button,
+           let btnWindow = button.window {
+            let btnFrame = btnWindow.frame
+            let isValidMenuBarFrame = btnFrame.width > 0
+                && btnFrame.origin.y >= visible.maxY - 40
+                && btnFrame.midX > visible.minX + 20
+                && btnFrame.midX < visible.maxX
+
+            if isValidMenuBarFrame {
+                originX = btnFrame.midX - width / 2
+            }
+        }
+
+        // Clamp horizontally within visible screen bounds
+        originX = max(visible.minX + margin, min(originX, visible.maxX - width - margin))
+
+        panel.setFrame(NSRect(x: originX, y: originY, width: width, height: height), display: true)
+    }
+
+    private func installDismissMonitors() {
+        removeDismissMonitors()
+        globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if self.panel.attachedSheet == nil {
+                    self.closePanel()
+                }
+            }
+        }
+        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if event.keyCode == 53 { // Escape
+                Task { @MainActor [weak self] in
+                    self?.closePanel()
+                }
+                return nil
+            }
+            return event
+        }
+    }
+
+    private func removeDismissMonitors() {
+        if let m = globalClickMonitor {
+            NSEvent.removeMonitor(m)
+            globalClickMonitor = nil
+        }
+        if let m = localKeyMonitor {
+            NSEvent.removeMonitor(m)
+            localKeyMonitor = nil
         }
     }
 

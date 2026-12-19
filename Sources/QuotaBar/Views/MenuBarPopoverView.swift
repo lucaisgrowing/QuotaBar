@@ -12,7 +12,7 @@ struct MenuBarPopoverView: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             let allExhausted = appState.isAllExhausted(at: context.date)
-            LiquidGlassShell(aurora: allExhausted ? .warningAmber : .activeEmerald, cornerRadius: 0) {
+            LiquidGlassShell(aurora: allExhausted ? .warningAmber : .activeEmerald, cornerRadius: LG.radiusShell) {
                 VStack(spacing: 0) {
                     if showingSettingsPage {
                         settingsPage
