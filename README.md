@@ -4,6 +4,10 @@
 
 <h1 align="center">QuotaBar</h1>
 
+<p align="center">
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文使用说明</a> · <a href="https://github.com/lucaisgrowing/QuotaBar/releases">Download Release</a>
+</p>
+
 An open-source, native macOS menu bar app (Swift + SwiftUI) to track multi-account AI usage quotas and reset timers across **Antigravity**, **Claude**, and **OpenAI**.
 
 > Local-first & privacy-friendly: all account metadata and quota snapshots stay on your Mac (`~/Library/Application Support/QuotaBar/accounts.json`).
