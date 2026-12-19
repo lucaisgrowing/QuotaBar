@@ -1,15 +1,19 @@
 import AppKit
-import SwiftUI
+import Foundation
 import QuotaBarCore
 
+/// Pure AppKit entry point (no SwiftUI `Settings` scene) so macOS never spawns
+/// an unwanted empty "QuotaBar Settings" window.
 @main
-struct QuotaBarApp: App {
-    @NSApplicationDelegateAdaptor(QuotaBarAppDelegate.self) private var delegate
+@MainActor
+enum QuotaBarEntry {
+    private static let delegate = QuotaBarAppDelegate()
 
-    var body: some Scene {
-        Settings {
-            EmptyView()
-        }
+    static func main() {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        app.delegate = delegate
+        app.run()
     }
 }
 
@@ -19,11 +23,9 @@ final class QuotaBarAppDelegate: NSObject, NSApplicationDelegate {
     private var statusBarController: StatusBarController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)
         let controller = StatusBarController(appState: appState)
         statusBarController = controller
-        // Briefly show popover on manual launch so the user immediately sees where the menu bar icon lives
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
             controller.openPopover()
         }
     }
