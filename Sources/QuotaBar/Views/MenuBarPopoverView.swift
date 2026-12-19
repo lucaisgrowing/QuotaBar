@@ -445,14 +445,24 @@ private struct AccountCardView: View {
 
                     Spacer()
 
-                    HStack(spacing: 6) {
-                        Button(action: onSetTimer) {
-                            Image(systemName: "clock.badge.plus")
+                    HStack(spacing: 8) {
+                        Button {
+                            ProfileLoginHelper.launchLoginInTerminal(for: account)
+                        } label: {
+                            Image(systemName: "person.badge.key")
                                 .font(.system(size: 11))
                                 .foregroundStyle(LG.inkSecondary)
                         }
                         .buttonStyle(.plain)
-                        .help("设置 5h / 周解锁时间")
+                        .help("打开终端登录此账号")
+
+                        Button(action: onSetTimer) {
+                            Image(systemName: "timer")
+                                .font(.system(size: 11))
+                                .foregroundStyle(LG.inkSecondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help("手动设置 5h / 周解锁时间")
 
                         Button(action: onRefresh) {
                             if isRefreshing {
@@ -464,9 +474,12 @@ private struct AccountCardView: View {
                             }
                         }
                         .buttonStyle(.plain)
-                        .help("自动同步限额")
+                        .help("自动同步限额 JSON")
 
                         Menu {
+                            Button("打开终端登录此账号…") {
+                                ProfileLoginHelper.launchLoginInTerminal(for: account)
+                            }
                             Button("设置 5h / 周解锁时间…", action: onSetTimer)
                             Button("粘贴 CLI / 报错文本解析…", action: onPaste)
                             Button("编辑账号…", action: onEdit)
@@ -484,11 +497,30 @@ private struct AccountCardView: View {
                 }
 
                 if account.buckets.isEmpty {
-                    HStack {
-                        Text("暂无限额记录，点击右侧时钟设置解锁时间或点刷新同步")
+                    HStack(spacing: 8) {
+                        Text("暂无限额数据")
                             .font(.system(size: 10.5))
                             .foregroundStyle(LG.inkTertiary)
                         Spacer()
+                        Button("登录获取") {
+                            ProfileLoginHelper.launchLoginInTerminal(for: account)
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(LG.emerald)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(LG.emerald.opacity(0.14)))
+
+                        Button("手动定时") {
+                            onSetTimer()
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(LG.inkSecondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(Color.white.opacity(0.08)))
                     }
                 } else {
                     VStack(spacing: 7) {

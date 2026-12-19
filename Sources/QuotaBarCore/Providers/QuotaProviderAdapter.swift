@@ -76,6 +76,14 @@ public enum ProcessRunner {
             }
         }
 
+        // Also scan ~/.nvm/versions/node/*/bin so GUI-launched .app finds node CLIs (e.g. codex)
+        let nvmDir = "\(home)/.nvm/versions/node"
+        if let versions = try? FileManager.default.contentsOfDirectory(atPath: nvmDir) {
+            for v in versions.sorted().reversed() {
+                candidates.append("\(nvmDir)/\(v)/bin/\(name)")
+            }
+        }
+
         for candidate in candidates {
             if FileManager.default.isExecutableFile(atPath: candidate) {
                 return candidate
