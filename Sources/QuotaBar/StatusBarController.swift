@@ -37,8 +37,6 @@ final class StatusBarController: NSObject {
         configurePanel()
         configureContextMenu()
         configureStatusButton()
-        statusItem.isVisible = true
-        statusItem.autosaveName = "QuotaBarStatusItem"
         observeState()
     }
 
@@ -163,16 +161,17 @@ final class StatusBarController: NSObject {
         var originX = visible.maxX - width - margin
         let originY = visible.maxY - height - 8
 
-        // If the status item button has a valid on-screen menu-bar frame, center below it
+        // If the status item button is actually visible on the right half of the menu bar
+        // (not overflowed behind the MacBook notch onto the left side), center below it.
         if let button = statusItem.button,
            let btnWindow = button.window {
             let btnFrame = btnWindow.frame
-            let isValidMenuBarFrame = btnFrame.width > 0
+            let isVisibleOnRightMenuBar = btnFrame.width > 0
                 && btnFrame.origin.y >= visible.maxY - 40
-                && btnFrame.midX > visible.minX + 20
+                && btnFrame.midX >= visible.midX
                 && btnFrame.midX < visible.maxX
 
-            if isValidMenuBarFrame {
+            if isVisibleOnRightMenuBar {
                 originX = btnFrame.midX - width / 2
             }
         }

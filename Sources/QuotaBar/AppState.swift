@@ -50,7 +50,8 @@ final class AppState {
         self.store = store
         self.registry = registry
         self.notifyOnReset = UserDefaults.standard.object(forKey: "notifyOnReset") as? Bool ?? true
-        self.showMenuBarText = UserDefaults.standard.object(forKey: "showMenuBarText") as? Bool ?? true
+        // Default to compact icon-only mode so it fits cleanly on notched MacBook menu bars
+        self.showMenuBarText = UserDefaults.standard.object(forKey: "showMenuBarText") as? Bool ?? false
         let savedProxy = UserDefaults.standard.string(forKey: "proxyURL") ?? ""
         self.proxyURL = savedProxy
         ProcessRunner.globalProxyURL = savedProxy
