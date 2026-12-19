@@ -1,4 +1,8 @@
-# QuotaBar
+<p align="center">
+  <img src="Assets/AppIcon.png" width="128" height="128" alt="QuotaBar Icon" />
+</p>
+
+<h1 align="center">QuotaBar</h1>
 
 An open-source, native macOS menu bar app (Swift + SwiftUI) to track multi-account AI usage quotas and reset timers across **Antigravity**, **Claude**, and **OpenAI**.
 

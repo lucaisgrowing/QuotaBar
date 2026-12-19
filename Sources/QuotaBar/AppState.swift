@@ -51,6 +51,19 @@ final class AppState {
         return anyAvailable ? "gauge.with.dots.needle.67percent" : "clock.badge.exclamationmark"
     }
 
+    func menuBarFillFraction(at now: Date) -> Double {
+        let enabled = accounts.filter(\.isEnabled)
+        guard !enabled.isEmpty else { return 0.72 }
+        let availableCount = enabled.filter { $0.isAvailable(at: now) }.count
+        return Double(availableCount) / Double(enabled.count)
+    }
+
+    func isAllExhausted(at now: Date) -> Bool {
+        let enabled = accounts.filter(\.isEnabled)
+        guard !enabled.isEmpty else { return false }
+        return enabled.allSatisfy { !$0.isAvailable(at: now) }
+    }
+
     func menuBarBadgeText(at now: Date) -> String? {
         let enabled = accounts.filter(\.isEnabled)
         guard !enabled.isEmpty else { return nil }

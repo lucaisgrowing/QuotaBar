@@ -69,9 +69,8 @@ struct MenuBarPopoverView: View {
 
     private var headerBar: some View {
         HStack {
-            HStack(spacing: 6) {
-                Image(systemName: "gauge.with.dots.needle.67percent")
-                    .foregroundStyle(.tint)
+            HStack(spacing: 7) {
+                QuotaBarBrandIcon(size: 22)
                 Text("QuotaBar")
                     .font(.headline)
             }
@@ -196,9 +195,7 @@ private struct AccountCardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 8) {
-                Image(systemName: account.provider.symbolName)
-                    .foregroundStyle(providerColor)
-                    .frame(width: 18)
+                ProviderBadgeIcon(provider: account.provider, size: 26)
 
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 6) {
