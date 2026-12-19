@@ -331,6 +331,38 @@ struct MenuBarPopoverView: View {
                     .toggleStyle(.switch)
                     .controlSize(.small)
 
+                    Toggle(isOn: $appState.showMenuBarText) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("菜单栏显示计数")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(LG.inkPrimary)
+                            Text("关闭后菜单栏仅显示双环图标（适合刘海屏）")
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(LG.inkSecondary)
+                        }
+                    }
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+
+                    Divider().overlay(LG.hairline)
+
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("CLI 代理地址（可选）")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(LG.inkPrimary)
+                        TextField("如 http://127.0.0.1:7890", text: $appState.proxyURL)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(LG.inkPrimary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.black.opacity(0.35)))
+                            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(LG.cardStroke, lineWidth: 0.75))
+                        Text("解决终端 agy/claude 报地区不支持，自动注入 HTTP_PROXY / HTTPS_PROXY")
+                            .font(.system(size: 10))
+                            .foregroundStyle(LG.inkTertiary)
+                    }
+
                     if LaunchAtLoginManager.shared.isSupported {
                         Divider().overlay(LG.hairline)
                         Toggle(isOn: Binding(

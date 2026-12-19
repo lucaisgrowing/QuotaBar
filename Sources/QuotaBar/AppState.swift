@@ -25,6 +25,18 @@ final class AppState {
         }
     }
     var launchAtLogin: Bool = false
+    var showMenuBarText: Bool {
+        didSet {
+            UserDefaults.standard.set(showMenuBarText, forKey: "showMenuBarText")
+            updateMenuBarIcon()
+        }
+    }
+    var proxyURL: String {
+        didSet {
+            UserDefaults.standard.set(proxyURL, forKey: "proxyURL")
+            ProcessRunner.globalProxyURL = proxyURL
+        }
+    }
 
     private let store: AccountStore
     private let registry: AdapterRegistry
@@ -38,6 +50,10 @@ final class AppState {
         self.store = store
         self.registry = registry
         self.notifyOnReset = UserDefaults.standard.object(forKey: "notifyOnReset") as? Bool ?? true
+        self.showMenuBarText = UserDefaults.standard.object(forKey: "showMenuBarText") as? Bool ?? true
+        let savedProxy = UserDefaults.standard.string(forKey: "proxyURL") ?? ""
+        self.proxyURL = savedProxy
+        ProcessRunner.globalProxyURL = savedProxy
         self.launchAtLogin = LaunchAtLoginManager.shared.isEnabled
         loadAccounts()
         updateMenuBarIcon()
@@ -106,6 +122,7 @@ final class AppState {
     }
 
     func menuBarBadgeText(at now: Date) -> String? {
+        guard showMenuBarText else { return nil }
         let enabled = accounts.filter(\.isEnabled)
         guard !enabled.isEmpty else { return nil }
 

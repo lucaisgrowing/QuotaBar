@@ -58,13 +58,20 @@ enum ProfileLoginHelper {
                 : "mkdir -p \(shellQuote(expandedProfile)) && CODEX_HOME=\(shellQuote(expandedProfile)) \(binName)"
         }
 
+        var proxyPrefix = ""
+        let proxy = ProcessRunner.globalProxyURL
+        if !proxy.isEmpty {
+            let qp = shellQuote(proxy)
+            proxyPrefix = "export HTTP_PROXY=\(qp) HTTPS_PROXY=\(qp) ALL_PROXY=\(qp) && "
+        }
+
         // If the CLI isn't installed yet, install it automatically first and then run login!
         if resolvedBin == nil {
             let install = installCommand(for: account.provider)
-            return "echo '未检测到 \(account.provider.defaultBinaryName)，正在自动安装 \(account.provider.displayName) CLI...' && \(install) && export PATH=\"$HOME/.local/bin:$PATH\" && echo '安装完成，正在启动账号登录...' && \(launchCmd)"
+            return "\(proxyPrefix)echo '未检测到 \(account.provider.defaultBinaryName)，正在自动安装 \(account.provider.displayName) CLI...' && \(install) && export PATH=\"$HOME/.local/bin:$PATH\" && echo '安装完成，正在启动账号登录...' && \(launchCmd)"
         }
 
-        return launchCmd
+        return "\(proxyPrefix)\(launchCmd)"
     }
 
     /// Opens macOS Terminal.app and runs the install (if needed) + isolated login command.

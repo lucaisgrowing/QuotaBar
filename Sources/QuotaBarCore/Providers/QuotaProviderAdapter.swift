@@ -51,6 +51,22 @@ public struct CommandOutput: Sendable {
 }
 
 public enum ProcessRunner {
+    private static let proxyLock = NSLock()
+    nonisolated(unsafe) private static var _globalProxyURL: String = ""
+
+    public static var globalProxyURL: String {
+        get {
+            proxyLock.lock()
+            defer { proxyLock.unlock() }
+            return _globalProxyURL
+        }
+        set {
+            proxyLock.lock()
+            defer { proxyLock.unlock() }
+            _globalProxyURL = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+    }
+
     public static func resolveExecutable(named name: String, overridePath: String = "") -> String? {
         let trimmed = overridePath.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty {
@@ -104,6 +120,15 @@ public enum ProcessRunner {
             process.arguments = arguments
 
             var env = ProcessInfo.processInfo.environment
+            let proxy = ProcessRunner.globalProxyURL
+            if !proxy.isEmpty {
+                env["HTTP_PROXY"] = proxy
+                env["HTTPS_PROXY"] = proxy
+                env["ALL_PROXY"] = proxy
+                env["http_proxy"] = proxy
+                env["https_proxy"] = proxy
+                env["all_proxy"] = proxy
+            }
             for (k, v) in environmentOverrides {
                 env[k] = v
             }

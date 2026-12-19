@@ -98,6 +98,7 @@ final class StatusBarController: NSObject {
             _ = appState.clockTick
             _ = appState.accounts
             _ = appState.isRefreshing
+            _ = appState.showMenuBarText
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }

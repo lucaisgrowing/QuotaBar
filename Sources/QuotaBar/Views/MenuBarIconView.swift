@@ -3,8 +3,8 @@ import SwiftUI
 import QuotaBarCore
 
 /// Renders a crisp Retina template `NSImage` for the macOS menu bar:
-/// a minimalist countdown ring with a clock hand that immediately communicates
-/// quota reset / unlock timing and adapts automatically to Light/Dark menu bars.
+/// a sleek concentric dual-ring quota gauge matching QuotaBar's AppIcon
+/// (outer ring = overall availability, inner ring = active quota window, tiny center dot).
 enum MenuBarIconRenderer {
     static func renderTemplateIcon(
         fillFraction: Double,
@@ -15,45 +15,45 @@ enum MenuBarIconRenderer {
         let image = NSImage(size: size, flipped: false) { rect in
             guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
             let center = CGPoint(x: rect.midX, y: rect.midY)
-            let radius: CGFloat = 6.75
-            let lineWidth: CGFloat = 1.9
+            let startAngle = CGFloat.pi / 2 // 12 o'clock
 
             ctx.setLineCap(.round)
 
-            // Outer subtle track ring (template images must use NSColor.black with alpha)
-            ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.32).cgColor)
-            ctx.setLineWidth(lineWidth)
-            ctx.addArc(center: center, radius: radius, startAngle: 0, endAngle: .pi * 2, clockwise: false)
+            // Outer ring (r = 7.0, stroke = 2.0)
+            let outerR: CGFloat = 7.0
+            let outerW: CGFloat = 2.0
+            ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.24).cgColor)
+            ctx.setLineWidth(outerW)
+            ctx.addArc(center: center, radius: outerR, startAngle: 0, endAngle: .pi * 2, clockwise: false)
             ctx.strokePath()
 
-            // Active progress arc (clockwise from 12 o'clock)
             let clamped = max(0.0, min(1.0, fillFraction))
-            if clamped > 0.01 {
-                let startAngle = CGFloat.pi / 2
-                let endAngle = startAngle - CGFloat(clamped) * 2 * .pi
+            let outerSweep = (clamped > 0.01 ? max(0.18, clamped * 0.82) : 0.0) * 2 * .pi
+            if outerSweep > 0 {
                 ctx.setStrokeColor(NSColor.black.cgColor)
-                ctx.setLineWidth(lineWidth)
-                ctx.addArc(center: center, radius: radius, startAngle: startAngle, endAngle: endAngle, clockwise: true)
+                ctx.setLineWidth(outerW)
+                ctx.addArc(center: center, radius: outerR, startAngle: startAngle, endAngle: startAngle - outerSweep, clockwise: true)
                 ctx.strokePath()
             }
 
-            // Minimalist clock hands at center
-            ctx.setStrokeColor(NSColor.black.cgColor)
-            ctx.setLineWidth(1.6)
-            ctx.move(to: center)
-            ctx.addLine(to: CGPoint(x: center.x, y: center.y + 3.6)) // 12 o'clock hand
-            ctx.move(to: center)
-            if isExhausted {
-                // Hand pointing right (waiting / cooldown)
-                ctx.addLine(to: CGPoint(x: center.x + 2.8, y: center.y))
-            } else {
-                // Hand pointing ~2 o'clock (active / ready)
-                ctx.addLine(to: CGPoint(x: center.x + 2.4, y: center.y + 1.4))
-            }
+            // Inner concentric ring (r = 3.9, stroke = 1.8)
+            let innerR: CGFloat = 3.9
+            let innerW: CGFloat = 1.8
+            ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.22).cgColor)
+            ctx.setLineWidth(innerW)
+            ctx.addArc(center: center, radius: innerR, startAngle: 0, endAngle: .pi * 2, clockwise: false)
             ctx.strokePath()
 
-            // Center pivot dot
-            ctx.setFillColor(NSColor.black.cgColor)
+            if !isExhausted {
+                let innerSweep: CGFloat = (isRefreshing ? 0.45 : 0.62) * 2 * .pi
+                ctx.setStrokeColor(NSColor.black.cgColor)
+                ctx.setLineWidth(innerW)
+                ctx.addArc(center: center, radius: innerR, startAngle: startAngle, endAngle: startAngle - innerSweep, clockwise: true)
+                ctx.strokePath()
+            }
+
+            // Crisp center dot
+            ctx.setFillColor(NSColor.black.withAlphaComponent(isExhausted ? 0.45 : 1.0).cgColor)
             ctx.fillEllipse(in: CGRect(x: center.x - 1.15, y: center.y - 1.15, width: 2.3, height: 2.3))
 
             return true
