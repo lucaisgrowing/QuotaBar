@@ -647,15 +647,29 @@ private struct QuotaBucketRow: View {
     let showRemaining: Bool
     let now: Date
 
+    @State private var isHovering = false
+
+    private var modelListTooltip: String? {
+        guard let raw = bucket.note?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty else { return nil }
+        return raw.replacingOccurrences(of: "Models within this group:", with: "包含模型：")
+    }
+
     var body: some View {
         let displayPercent: Double? = showRemaining ? bucket.remainingPercent : bucket.usedPercent
         let barTint = tintColor(usedPercent: bucket.usedPercent)
 
         VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text("\(bucket.windowType.shortLabel) · \(bucket.modelGroup)")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(LG.inkPrimary)
+
+                if modelListTooltip != nil {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: 9))
+                        .foregroundStyle(isHovering ? LG.inkPrimary : LG.inkTertiary)
+                }
 
                 Spacer()
 
@@ -692,7 +706,23 @@ private struct QuotaBucketRow: View {
                 }
                 .frame(height: 5)
             }
+
+            if isHovering, let tip = modelListTooltip {
+                Text(tip)
+                    .font(.system(size: 10))
+                    .foregroundStyle(LG.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 2)
+                    .transition(.opacity)
+            }
         }
+        .contentShape(Rectangle())
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.14)) {
+                isHovering = hovering
+            }
+        }
+        .help(modelListTooltip ?? "")
     }
 
     private func tintColor(usedPercent: Double?) -> Color {

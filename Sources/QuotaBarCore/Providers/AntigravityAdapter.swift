@@ -81,11 +81,14 @@ public enum AntigravityUsageParser {
             for group in groups {
                 let rawGroupName = (group["name"] as? String) ?? "Gemini"
                 let groupName = normalizeGroupName(rawGroupName)
+                let groupDesc = (group["description"] as? String)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
                 if let groupBuckets = group["buckets"] as? [[String: Any]] {
                     for (idx, item) in groupBuckets.enumerated() {
                         if let bucket = parseItem(
                             item,
                             defaultModelGroup: groupName,
+                            defaultNote: groupDesc,
                             index: parsed.count + idx,
                             referenceDate: referenceDate
                         ) {
@@ -148,6 +151,7 @@ public enum AntigravityUsageParser {
         _ item: [String: Any],
         defaultModelGroup: String? = nil,
         defaultWindow: QuotaWindowType? = nil,
+        defaultNote: String? = nil,
         index: Int,
         referenceDate: Date
     ) -> QuotaBucket? {
@@ -175,13 +179,15 @@ public enum AntigravityUsageParser {
 
         guard usedPercent != nil || resetAt != nil else { return nil }
 
+        let note = defaultNote ?? (item["description"] as? String)
         let stableID = (item["id"] as? String) ?? "\(modelGroup.lowercased())-\(windowType.rawValue)-\(index)"
         return QuotaBucket(
             id: stableID,
             modelGroup: modelGroup,
             windowType: windowType,
             usedPercent: usedPercent,
-            resetAt: resetAt
+            resetAt: resetAt,
+            note: note
         )
     }
 
