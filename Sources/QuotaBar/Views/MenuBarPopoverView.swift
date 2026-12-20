@@ -481,7 +481,7 @@ struct MenuBarPopoverView: View {
             LGInsetCard {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("QuotaBar v0.2.0")
+                        Text("QuotaBar v0.2.1")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(LG.inkPrimary)
                         Text("开源多账号 AI 限额追踪 · MIT License")

@@ -302,4 +302,47 @@ struct QuotaBarCoreTests {
         #expect(found[0].email == "dev@anthropic-user.com")
         #expect(found[0].sourceKind == .openCodeClaude)
     }
+
+    @Test("LocalAccountDiscoverer auto-detects Claude (Pro/Max 5x/20x) and OpenAI (Plus/Pro) plans without overwriting manual notes")
+    func testPlanDetectionAndManualPreservation() throws {
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("QuotaBarPlan-\(UUID().uuidString)", isDirectory: true)
+        let fakeHome = tmp.appendingPathComponent("home", isDirectory: true)
+        let profilesRoot = tmp.appendingPathComponent("profiles", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        // Claude Max 20x
+        let claudeDir = fakeHome.appendingPathComponent(".claude", isDirectory: true)
+        try FileManager.default.createDirectory(at: claudeDir, withIntermediateDirectories: true)
+        try Data(#"{"claudeAiOauth":{"accessToken":"t","email":"max20@claude.ai","subscriptionType":"max","rateLimitTier":"default_claude_max_20x"}}"#.utf8)
+            .write(to: claudeDir.appendingPathComponent(".credentials.json"))
+
+        // OpenAI Plus via JWT payload
+        let jwtPayload = #"{"email":"u@openai.com","https://api.openai.com/auth":{"chatgpt_plan_type":"plus"}}"#
+        let b64 = Data(jwtPayload.utf8).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        let fakeJWT = "eyJhbGciOiJSUzI1NiJ9.\(b64).sig"
+        let codexDir = fakeHome.appendingPathComponent(".codex", isDirectory: true)
+        try FileManager.default.createDirectory(at: codexDir, withIntermediateDirectories: true)
+        try Data(#"{"tokens":{"access_token":"oa-tok","id_token":"\#(fakeJWT)"}}"#.utf8)
+            .write(to: codexDir.appendingPathComponent("auth.json"))
+
+        let scanned = LocalAccountDiscoverer.scan(homeDirectory: fakeHome.path, includeKeychain: false)
+        let claudeLogin = try #require(scanned.first { $0.provider == .claude })
+        #expect(claudeLogin.detectedPlan == "Max 20x")
+
+        let openaiLogin = try #require(scanned.first { $0.provider == .openai })
+        #expect(openaiLogin.detectedPlan == "Plus")
+
+        // Existing account with manual plan ("Custom") must NOT be overwritten; blank plan IS filled.
+        let existing = [
+            Account(provider: .claude, label: "My Claude", email: "max20@claude.ai", plan: "Custom"),
+            Account(provider: .openai, label: "My OpenAI", email: "u@openai.com", plan: "")
+        ]
+        let reconciled = LocalAccountDiscoverer.reconcile(discovered: scanned, into: existing, profilesRoot: profilesRoot)
+        #expect(reconciled.accounts.first { $0.provider == .claude }?.plan == "Custom")
+        #expect(reconciled.accounts.first { $0.provider == .openai }?.plan == "Plus")
+    }
 }

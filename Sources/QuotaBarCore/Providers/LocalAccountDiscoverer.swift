@@ -15,6 +15,7 @@ public struct DiscoveredLogin: Equatable, Sendable {
     public let provider: ProviderKind
     public let email: String
     public let suggestedLabel: String
+    public let detectedPlan: String
     public let sourceKind: DiscoverySourceKind
     public let credentialData: Data
     public let sourcePath: String
@@ -23,6 +24,7 @@ public struct DiscoveredLogin: Equatable, Sendable {
         provider: ProviderKind,
         email: String,
         suggestedLabel: String,
+        detectedPlan: String = "",
         sourceKind: DiscoverySourceKind,
         credentialData: Data,
         sourcePath: String
@@ -30,6 +32,7 @@ public struct DiscoveredLogin: Equatable, Sendable {
         self.provider = provider
         self.email = email
         self.suggestedLabel = suggestedLabel
+        self.detectedPlan = detectedPlan
         self.sourceKind = sourceKind
         self.credentialData = credentialData
         self.sourcePath = sourcePath
@@ -111,8 +114,11 @@ public enum LocalAccountDiscoverer {
                 let profileDir = ensureIsolatedProfilePath(for: &account, profilesRoot: profilesRoot)
                 let didWrite = writeSnapshot(for: item, intoProfileDir: profileDir)
 
-                // Keep existing mode intact; only fill in T3 mode if this account has never been configured
-                // and has no CLI token in its profile.
+                // Keep existing mode and manual plan intact; only auto-fill plan when blank.
+                if account.plan.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                   !item.detectedPlan.isEmpty {
+                    account.plan = item.detectedPlan
+                }
                 if item.sourceKind == .t3Antigravity && account.useT3Token == nil && !hasCLIToken(inProfileDir: profileDir) {
                     account.useT3Token = true
                 }
@@ -130,6 +136,7 @@ public enum LocalAccountDiscoverer {
                     provider: item.provider,
                     label: item.suggestedLabel,
                     email: item.email,
+                    plan: item.detectedPlan,
                     lastSource: item.sourceKind == .agyCLI ? .cli : .oauth,
                     useT3Token: item.sourceKind == .t3Antigravity ? true : nil
                 )
@@ -276,7 +283,8 @@ public enum LocalAccountDiscoverer {
             }
 
             // Only official ChatGPT OAuth subscriptions (skip pure OPENAI_API_KEY / relay configs).
-            let email = (tokens["id_token"] as? String).flatMap(extractEmailFromJWT)
+            let jwtClaims = (tokens["id_token"] as? String).flatMap(extractOpenAIJWTClaims)
+            let email = jwtClaims?.email
                 ?? (json["email"] as? String)
                 ?? "chatgpt-codex"
             let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -287,6 +295,7 @@ public enum LocalAccountDiscoverer {
                     provider: .openai,
                     email: trimmedEmail,
                     suggestedLabel: labelFromEmail(trimmedEmail),
+                    detectedPlan: jwtClaims?.plan ?? "",
                     sourceKind: .codexAuthFile,
                     credentialData: data,
                     sourcePath: authPath
@@ -403,10 +412,24 @@ public enum LocalAccountDiscoverer {
             provider: .claude,
             email: trimmedEmail,
             suggestedLabel: labelFromEmail(trimmedEmail),
+            detectedPlan: detectClaudePlan(from: oauth),
             sourceKind: sourceKind,
             credentialData: data,
             sourcePath: sourcePath
         )
+    }
+
+    static func detectClaudePlan(from oauth: [String: Any]) -> String {
+        let tier = ((oauth["rateLimitTier"] as? String) ?? (oauth["rate_limit_tier"] as? String) ?? "").lowercased()
+        let sub = ((oauth["subscriptionType"] as? String) ?? (oauth["subscription_type"] as? String) ?? "").lowercased()
+
+        if tier.contains("20x") { return "Max 20x" }
+        if tier.contains("5x") { return "Max 5x" }
+        if sub == "max" || tier.contains("max") { return "Max" }
+        if sub == "pro" || tier.contains("pro") { return "Pro" }
+        if sub == "team" || tier.contains("team") { return "Team" }
+        if sub == "enterprise" || tier.contains("enterprise") { return "Enterprise" }
+        return ""
     }
 
     private static func readClaudeConfigEmail(homeDirectory: String) -> String? {
@@ -436,7 +459,7 @@ public enum LocalAccountDiscoverer {
         return data
     }
 
-    static func extractEmailFromJWT(_ jwt: String) -> String? {
+    static func extractOpenAIJWTClaims(_ jwt: String) -> (email: String?, plan: String)? {
         let parts = jwt.split(separator: ".")
         guard parts.count >= 2 else { return nil }
         var base64 = String(parts[1])
@@ -450,14 +473,35 @@ public enum LocalAccountDiscoverer {
               let payload = try? JSONSerialization.jsonObject(with: payloadData) as? [String: Any] else {
             return nil
         }
-        if let email = payload["email"] as? String, !email.isEmpty {
-            return email
+
+        var email: String?
+        if let direct = payload["email"] as? String, !direct.isEmpty {
+            email = direct
+        } else if let profile = payload["https://api.openai.com/profile"] as? [String: Any],
+                  let profileEmail = profile["email"] as? String, !profileEmail.isEmpty {
+            email = profileEmail
         }
-        if let profile = payload["https://api.openai.com/profile"] as? [String: Any],
-           let email = profile["email"] as? String, !email.isEmpty {
-            return email
+
+        var plan = ""
+        if let auth = payload["https://api.openai.com/auth"] as? [String: Any],
+           let rawPlan = auth["chatgpt_plan_type"] as? String, !rawPlan.isEmpty {
+            plan = normalizeOpenAIPlan(rawPlan)
         }
-        return nil
+        return (email, plan)
+    }
+
+    static func normalizeOpenAIPlan(_ raw: String) -> String {
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "plus": return "Plus"
+        case "pro": return "Pro"
+        case "team": return "Team"
+        case "enterprise": return "Enterprise"
+        case "free": return "Free"
+        case let other where !other.isEmpty:
+            return other.prefix(1).uppercased() + other.dropFirst()
+        default:
+            return ""
+        }
     }
 
     private static func ensureIsolatedProfilePath(for account: inout Account, profilesRoot: URL) -> URL {
