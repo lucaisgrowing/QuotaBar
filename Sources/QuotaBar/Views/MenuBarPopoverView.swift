@@ -135,7 +135,7 @@ struct MenuBarPopoverView: View {
         let available = enabled.filter { $0.isAvailable(at: now) }.count
 
         return HStack(spacing: 8) {
-            QuotaBarBrandIcon(size: 24)
+            QuotaBarBrandIcon(size: 28)
 
             VStack(alignment: .leading, spacing: 1) {
                 Text("QuotaBar")

@@ -3,8 +3,7 @@ import SwiftUI
 import QuotaBarCore
 
 /// Renders a crisp Retina template `NSImage` for the macOS menu bar:
-/// a sleek concentric dual-ring quota gauge matching QuotaBar's AppIcon
-/// (outer ring = overall availability, inner ring = active quota window, tiny center dot).
+/// a monochrome silhouette matching QuotaBar's AppIcon (concentric quota arcs + center clock hands).
 enum MenuBarIconRenderer {
     static func renderTemplateIcon(
         fillFraction: Double,
@@ -19,16 +18,16 @@ enum MenuBarIconRenderer {
 
             ctx.setLineCap(.round)
 
-            // Outer ring (r = 7.0, stroke = 2.0)
-            let outerR: CGFloat = 7.0
-            let outerW: CGFloat = 2.0
+            // Outer quota ring (r = 7.35, stroke = 1.75)
+            let outerR: CGFloat = 7.35
+            let outerW: CGFloat = 1.75
             ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.24).cgColor)
             ctx.setLineWidth(outerW)
             ctx.addArc(center: center, radius: outerR, startAngle: 0, endAngle: .pi * 2, clockwise: false)
             ctx.strokePath()
 
             let clamped = max(0.0, min(1.0, fillFraction))
-            let outerSweep = (clamped > 0.01 ? max(0.18, clamped * 0.82) : 0.0) * 2 * .pi
+            let outerSweep = (clamped > 0.01 ? max(0.22, clamped * 0.78) : 0.0) * 2 * .pi
             if outerSweep > 0 {
                 ctx.setStrokeColor(NSColor.black.cgColor)
                 ctx.setLineWidth(outerW)
@@ -36,25 +35,33 @@ enum MenuBarIconRenderer {
                 ctx.strokePath()
             }
 
-            // Inner concentric ring (r = 3.9, stroke = 1.8)
-            let innerR: CGFloat = 3.9
-            let innerW: CGFloat = 1.8
+            // Inner quota ring (r = 4.9, stroke = 1.6)
+            let innerR: CGFloat = 4.9
+            let innerW: CGFloat = 1.6
             ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.22).cgColor)
             ctx.setLineWidth(innerW)
             ctx.addArc(center: center, radius: innerR, startAngle: 0, endAngle: .pi * 2, clockwise: false)
             ctx.strokePath()
 
             if !isExhausted {
-                let innerSweep: CGFloat = (isRefreshing ? 0.45 : 0.62) * 2 * .pi
+                let innerSweep: CGFloat = (isRefreshing ? 0.45 : 0.60) * 2 * .pi
                 ctx.setStrokeColor(NSColor.black.cgColor)
                 ctx.setLineWidth(innerW)
                 ctx.addArc(center: center, radius: innerR, startAngle: startAngle, endAngle: startAngle - innerSweep, clockwise: true)
                 ctx.strokePath()
             }
 
-            // Crisp center dot
-            ctx.setFillColor(NSColor.black.withAlphaComponent(isExhausted ? 0.45 : 1.0).cgColor)
-            ctx.fillEllipse(in: CGRect(x: center.x - 1.15, y: center.y - 1.15, width: 2.3, height: 2.3))
+            // Crisp miniature clock hands in the center matching the AppIcon
+            ctx.setStrokeColor(NSColor.black.withAlphaComponent(isExhausted ? 0.55 : 1.0).cgColor)
+            ctx.setLineWidth(1.3)
+            ctx.move(to: center)
+            ctx.addLine(to: CGPoint(x: center.x, y: center.y + 2.4)) // 12 o'clock
+            ctx.move(to: center)
+            ctx.addLine(to: CGPoint(x: center.x + 1.9, y: center.y - 1.2)) // ~4 o'clock
+            ctx.strokePath()
+
+            ctx.setFillColor(NSColor.black.withAlphaComponent(isExhausted ? 0.55 : 1.0).cgColor)
+            ctx.fillEllipse(in: CGRect(x: center.x - 0.85, y: center.y - 0.85, width: 1.7, height: 1.7))
 
             return true
         }
@@ -112,43 +119,58 @@ struct ProviderBadgeIcon: View {
     }
 }
 
-/// Mini brand mark for the popover header matching the dark-teal luminous `tokens-menubar` aesthetic.
+/// Brand mark for the popover header: renders the exact bundled AppIcon.icns
+/// (with a matching 3-ring + clock-hands vector fallback when running via `swift run`).
 struct QuotaBarBrandIcon: View {
-    var size: CGFloat = 24
+    var size: CGFloat = 26
 
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [Color(red: 0.11, green: 0.19, blue: 0.20), Color(red: 0.04, green: 0.08, blue: 0.09)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
+        if let appIcon = NSImage(named: NSImage.applicationIconName),
+           Bundle.main.bundlePath.hasSuffix(".app") {
+            Image(nsImage: appIcon)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: size, height: size)
+        } else {
+            ZStack {
+                RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [Color(red: 0.09, green: 0.18, blue: 0.19), Color(red: 0.03, green: 0.06, blue: 0.07)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
                     )
-                )
 
-            RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
-                .stroke(Color.white.opacity(0.08), lineWidth: 0.6)
-                .padding(size * 0.12)
+                // Outer cyan-mint ring
+                Circle()
+                    .trim(from: 0.0, to: 0.78)
+                    .stroke(
+                        LinearGradient(colors: [LG.emerald, LG.cyan], startPoint: .top, endPoint: .bottom),
+                        style: StrokeStyle(lineWidth: size * 0.075, lineCap: .round)
+                    )
+                    .rotationEffect(.degrees(-90))
+                    .padding(size * 0.15)
 
-            Circle()
-                .trim(from: 0.0, to: 0.72)
-                .stroke(
-                    LinearGradient(colors: [LG.emerald, LG.cyan], startPoint: .topLeading, endPoint: .bottomTrailing),
-                    style: StrokeStyle(lineWidth: size * 0.09, lineCap: .round)
-                )
-                .rotationEffect(.degrees(-90))
-                .padding(size * 0.24)
-                .shadow(color: LG.emerald.opacity(0.45), radius: 2)
+                // Middle emerald ring
+                Circle()
+                    .trim(from: 0.0, to: 0.62)
+                    .stroke(LG.emerald, style: StrokeStyle(lineWidth: size * 0.07, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .padding(size * 0.26)
 
-            Image(systemName: "clock")
-                .font(.system(size: size * 0.26, weight: .bold))
-                .foregroundStyle(Color.white.opacity(0.92))
+                // Inner amber ring
+                Circle()
+                    .trim(from: 0.0, to: 0.44)
+                    .stroke(LG.amber, style: StrokeStyle(lineWidth: size * 0.065, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .padding(size * 0.36)
+            }
+            .frame(width: size, height: size)
+            .overlay(
+                RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+                    .stroke(Color.white.opacity(0.14), lineWidth: 0.6)
+            )
         }
-        .frame(width: size, height: size)
-        .overlay(
-            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                .stroke(Color.white.opacity(0.14), lineWidth: 0.6)
-        )
     }
 }
