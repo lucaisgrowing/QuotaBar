@@ -197,9 +197,11 @@ struct QuotaBarCoreTests {
         #expect(buckets.first { $0.windowType == .weekly }?.modelGroup == "Claude & GPT")
         #expect(abs((buckets.first { $0.windowType == .weekly }?.remainingPercent ?? 0) - 72) < 0.01)
 
-        let perModel = #"{"buckets":[{"modelId":"gemini-3-flash","resetTime":"2026-12-20T18:08:06Z","remainingFraction":0.99},{"modelId":"claude-opus-5-5-high","resetTime":"2026-12-20T18:10:15Z","remainingFraction":1}]}"#
+        let perModel = #"{"buckets":[{"modelId":"gemini-3-flash","resetTime":"2026-12-20T18:08:06Z","remainingFraction":0.99},{"modelId":"claude-opus-5-5-high","resetTime":"2026-12-20T18:10:15Z","remainingFraction":1},{"modelId":"tab_flash_lite_preview","remainingFraction":1},{"modelId":"tab_jump_flash_lite_preview","remainingFraction":1}]}"#
         let extra = AntigravityT3TokenClient.parsePerModel(Data(perModel.utf8), now: now)
         #expect(extra.contains { $0.modelGroup == "Gemini" && $0.windowType == .fiveHour })
+        #expect(extra.count == 2)
+        #expect(!extra.contains { $0.modelGroup.hasPrefix("tab_") })
 
         let tokenFile = #"{"token":"{'access_token': 'abc', 'expiry': '2099-01-01T00:00:00+08:00'}","auth_method":"consumer"}"#
         #expect(try AntigravityT3TokenClient.accessToken(fromTokenFile: Data(tokenFile.utf8), now: now) == "abc")

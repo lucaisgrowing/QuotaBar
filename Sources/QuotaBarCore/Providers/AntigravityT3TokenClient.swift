@@ -163,7 +163,10 @@ public enum AntigravityT3TokenClient {
         var best: [String: (remaining: Double, reset: Date?)] = [:]
         for item in items {
             guard let modelId = item["modelId"] as? String else { continue }
-            let name = groupName(from: modelId.hasPrefix("gemini") ? "Gemini" : modelId)
+            // Skip internal helper models (e.g. `tab_flash_lite_preview` autocomplete) — only user-facing groups.
+            let lower = modelId.lowercased()
+            guard lower.hasPrefix("gemini") || lower.hasPrefix("claude") || lower.hasPrefix("gpt") else { continue }
+            let name = groupName(from: lower.hasPrefix("gemini") ? "Gemini" : modelId)
             let reset = (item["resetTime"] as? String).flatMap(parseISODate)
             let remaining = remainingFraction(item["remainingFraction"], reset: reset, now: now)
             if best[name] == nil || remaining < best[name]!.remaining {
@@ -177,7 +180,8 @@ public enum AntigravityT3TokenClient {
                 modelGroup: name,
                 windowType: .fiveHour,
                 usedPercent: (1 - e.remaining) * 100,
-                resetAt: e.reset
+                resetAt: e.reset,
+                note: "\(name) 组所有模型共享此 5h 池（该接口不提供 \(name) 周限额）"
             )
         }
     }
