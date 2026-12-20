@@ -31,6 +31,11 @@ final class AppState {
             updateMenuBarIcon()
         }
     }
+    var showRemainingPercent: Bool {
+        didSet {
+            UserDefaults.standard.set(showRemainingPercent, forKey: "showRemainingPercent")
+        }
+    }
     var proxyURL: String {
         didSet {
             UserDefaults.standard.set(proxyURL, forKey: "proxyURL")
@@ -52,6 +57,8 @@ final class AppState {
         self.notifyOnReset = UserDefaults.standard.object(forKey: "notifyOnReset") as? Bool ?? true
         // Default to compact icon-only mode so it fits cleanly on notched MacBook menu bars
         self.showMenuBarText = UserDefaults.standard.object(forKey: "showMenuBarText") as? Bool ?? false
+        // Default to "剩余 %" (battery-style, matches Antigravity official UI)
+        self.showRemainingPercent = UserDefaults.standard.object(forKey: "showRemainingPercent") as? Bool ?? true
         let savedProxy = UserDefaults.standard.string(forKey: "proxyURL") ?? ""
         self.proxyURL = savedProxy
         ProcessRunner.globalProxyURL = savedProxy
@@ -209,18 +216,26 @@ final class AppState {
         saveAccounts()
     }
 
-    /// Returns the soonest upcoming unlock across all rate-limited accounts for the top banner.
+    /// Returns the soonest upcoming unlock across rate-limited buckets (prioritizing actually exhausted buckets).
     func nextUnlockSummary(at now: Date) -> (account: Account, bucket: QuotaBucket)? {
-        var best: (Account, QuotaBucket, Date)?
+        var bestExhausted: (Account, QuotaBucket, Date)?
+        var bestAny: (Account, QuotaBucket, Date)?
+
         for account in accounts where account.isEnabled {
             for bucket in account.buckets {
                 guard let resetAt = bucket.resetAt, resetAt > now else { continue }
-                if best == nil || resetAt < best!.2 {
-                    best = (account, bucket, resetAt)
+                if bucket.isExhausted {
+                    if bestExhausted == nil || resetAt < bestExhausted!.2 {
+                        bestExhausted = (account, bucket, resetAt)
+                    }
+                } else if (bucket.usedPercent ?? 0) > 0 {
+                    if bestAny == nil || resetAt < bestAny!.2 {
+                        bestAny = (account, bucket, resetAt)
+                    }
                 }
             }
         }
-        return best.map { ($0.0, $0.1) }
+        return (bestExhausted ?? bestAny).map { ($0.0, $0.1) }
     }
 
     func refreshAll() async {

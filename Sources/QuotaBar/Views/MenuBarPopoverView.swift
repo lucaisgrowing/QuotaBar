@@ -94,6 +94,7 @@ struct MenuBarPopoverView: View {
                             AccountCardView(
                                 account: account,
                                 now: now,
+                                showRemaining: appState.showRemainingPercent,
                                 isRefreshing: appState.refreshingAccountIDs.contains(account.id),
                                 onRefresh: {
                                     Task { await appState.refreshAccount(account.id) }
@@ -367,6 +368,21 @@ struct MenuBarPopoverView: View {
                     .toggleStyle(.switch)
                     .controlSize(.small)
 
+                    Toggle(isOn: $appState.showRemainingPercent) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("按剩余额度显示")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(LG.inkPrimary)
+                            Text("开启显示「剩余 %」（满格可用），关闭显示「已用 %」")
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(LG.inkSecondary)
+                        }
+                    }
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+
+                    Divider().overlay(LG.hairline)
+
                     Toggle(isOn: $appState.showMenuBarText) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("菜单栏显示计数")
@@ -471,6 +487,7 @@ private struct SegmentTab: View {
 private struct AccountCardView: View {
     let account: Account
     let now: Date
+    let showRemaining: Bool
     let isRefreshing: Bool
     let onRefresh: () -> Void
     let onSetTimer: () -> Void
@@ -603,7 +620,12 @@ private struct AccountCardView: View {
                 } else {
                     VStack(spacing: 7) {
                         ForEach(account.buckets) { bucket in
-                            QuotaBucketRow(bucket: bucket, accent: accent, now: now)
+                            QuotaBucketRow(
+                                bucket: bucket,
+                                accent: accent,
+                                showRemaining: showRemaining,
+                                now: now
+                            )
                         }
                     }
                 }
@@ -622,10 +644,12 @@ private struct AccountCardView: View {
 private struct QuotaBucketRow: View {
     let bucket: QuotaBucket
     let accent: Color
+    let showRemaining: Bool
     let now: Date
 
     var body: some View {
-        let barTint = tintColor(for: bucket.usedPercent)
+        let displayPercent: Double? = showRemaining ? bucket.remainingPercent : bucket.usedPercent
+        let barTint = tintColor(usedPercent: bucket.usedPercent)
 
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
@@ -635,8 +659,8 @@ private struct QuotaBucketRow: View {
 
                 Spacer()
 
-                if let used = bucket.usedPercent {
-                    Text("\(Int(used.rounded()))%")
+                if let pct = displayPercent {
+                    Text("\(showRemaining ? "剩余" : "已用") \(Int(pct.rounded()))%")
                         .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
                         .foregroundStyle(barTint)
                 }
@@ -648,20 +672,22 @@ private struct QuotaBucketRow: View {
                 }
             }
 
-            if let used = bucket.usedPercent {
+            if let pct = displayPercent {
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
                         Capsule()
                             .fill(Color.white.opacity(0.09))
-                        Capsule()
-                            .fill(
-                                LinearGradient(
-                                    colors: [barTint.opacity(0.85), barTint],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
+                        if pct > 0.5 {
+                            Capsule()
+                                .fill(
+                                    LinearGradient(
+                                        colors: [barTint.opacity(0.85), barTint],
+                                        startPoint: .leading,
+                                        endPoint: .trailing
+                                    )
                                 )
-                            )
-                            .frame(width: max(5, geo.size.width * CGFloat(used / 100.0)))
+                                .frame(width: max(5, geo.size.width * CGFloat(pct / 100.0)))
+                        }
                     }
                 }
                 .frame(height: 5)
@@ -669,10 +695,10 @@ private struct QuotaBucketRow: View {
         }
     }
 
-    private func tintColor(for used: Double?) -> Color {
-        guard let used else { return accent }
-        if used >= 95 { return LG.coral }
-        if used >= 75 { return LG.amber }
-        return accent
+    private func tintColor(usedPercent: Double?) -> Color {
+        guard let usedPercent else { return accent }
+        if usedPercent >= 95 { return LG.coral }
+        if usedPercent >= 75 { return LG.amber }
+        return showRemaining ? LG.emerald : accent
     }
 }
