@@ -6,7 +6,9 @@ public enum DiscoverySourceKind: String, Sendable, Equatable {
     case agyCLI
     case claudeCodeFile
     case claudeCodeKeychain
+    case openCodeClaude
     case codexAuthFile
+    case openCodeOpenAI
 }
 
 public struct DiscoveredLogin: Equatable, Sendable {
@@ -70,16 +72,18 @@ public enum LocalAccountDiscoverer {
         return "\(account.provider.rawValue):\(normalized)"
     }
 
-    /// Scans all supported official subscription login locations on this machine.
+    /// Scans all supported official subscription login locations across common local harnesses
+    /// (`agy` CLI, Antigravity ACP, Claude Code, OpenAI Codex, OpenCode, T3 Code, etc.).
     public static func scan(
         homeDirectory: String = NSHomeDirectory(),
         includeKeychain: Bool = true
     ) -> [DiscoveredLogin] {
         var results: [DiscoveredLogin] = []
         results.append(contentsOf: scanAntigravityCLI(homeDirectory: homeDirectory))
-        results.append(contentsOf: scanAntigravityT3(homeDirectory: homeDirectory))
+        results.append(contentsOf: scanAntigravityACP(homeDirectory: homeDirectory))
         results.append(contentsOf: scanClaudeCode(homeDirectory: homeDirectory, includeKeychain: includeKeychain))
         results.append(contentsOf: scanCodexOpenAI(homeDirectory: homeDirectory))
+        results.append(contentsOf: scanOpenCode(homeDirectory: homeDirectory))
         return results
     }
 
@@ -160,13 +164,21 @@ public enum LocalAccountDiscoverer {
 
     // MARK: - Provider Scanners
 
-    static func scanAntigravityT3(homeDirectory: String) -> [DiscoveredLogin] {
-        let base = (homeDirectory as NSString).appendingPathComponent(".t3/userdata/providers/antigravity")
-        guard let dirs = try? FileManager.default.contentsOfDirectory(atPath: base) else { return [] }
+    static func scanAntigravityACP(homeDirectory: String) -> [DiscoveredLogin] {
+        var candidatePaths: [String] = [
+            (homeDirectory as NSString).appendingPathComponent(".gemini/antigravity-acp/antigravity-oauth-token"),
+            (homeDirectory as NSString).appendingPathComponent(".gemini/antigravity/antigravity-oauth-token")
+        ]
+
+        let t3Base = (homeDirectory as NSString).appendingPathComponent(".t3/userdata/providers/antigravity")
+        if let dirs = try? FileManager.default.contentsOfDirectory(atPath: t3Base) {
+            for dir in dirs {
+                candidatePaths.append("\(t3Base)/\(dir)/antigravity-acp/antigravity-oauth-token")
+            }
+        }
 
         var found: [(login: DiscoveredLogin, mtime: Date)] = []
-        for dir in dirs {
-            let path = "\(base)/\(dir)/antigravity-acp/antigravity-oauth-token"
+        for path in candidatePaths {
             guard let data = FileManager.default.contents(atPath: path),
                   let email = extractAntigravityEmailIfValidOAuth(from: data) else {
                 continue
@@ -207,48 +219,141 @@ public enum LocalAccountDiscoverer {
     }
 
     static func scanClaudeCode(homeDirectory: String, includeKeychain: Bool) -> [DiscoveredLogin] {
-        let credPath = (homeDirectory as NSString).appendingPathComponent(".claude/.credentials.json")
-        if let data = FileManager.default.contents(atPath: credPath),
-           let login = parseClaudeOAuth(data: data, homeDirectory: homeDirectory, sourceKind: .claudeCodeFile, sourcePath: credPath) {
-            return [login]
+        var found: [DiscoveredLogin] = []
+        var candidatePaths: [String] = [
+            (homeDirectory as NSString).appendingPathComponent(".claude/.credentials.json"),
+            (homeDirectory as NSString).appendingPathComponent(".config/claude/.credentials.json")
+        ]
+
+        let t3ClaudeBase = (homeDirectory as NSString).appendingPathComponent(".t3/userdata/providers/claude")
+        if let dirs = try? FileManager.default.contentsOfDirectory(atPath: t3ClaudeBase) {
+            for dir in dirs {
+                candidatePaths.append("\(t3ClaudeBase)/\(dir)/.credentials.json")
+                candidatePaths.append("\(t3ClaudeBase)/\(dir)/.claude/.credentials.json")
+            }
+        }
+
+        for credPath in candidatePaths {
+            if let data = FileManager.default.contents(atPath: credPath),
+               let login = parseClaudeOAuth(data: data, homeDirectory: homeDirectory, sourceKind: .claudeCodeFile, sourcePath: credPath) {
+                found.append(login)
+            }
         }
 
         if includeKeychain,
            let keychainData = readClaudeKeychainCredentials(),
            let login = parseClaudeOAuth(data: keychainData, homeDirectory: homeDirectory, sourceKind: .claudeCodeKeychain, sourcePath: "keychain://Claude Code-credentials") {
-            return [login]
+            found.append(login)
         }
 
-        return []
+        return found
     }
 
     static func scanCodexOpenAI(homeDirectory: String) -> [DiscoveredLogin] {
-        let authPath = (homeDirectory as NSString).appendingPathComponent(".codex/auth.json")
+        var candidatePaths: [String] = [
+            (homeDirectory as NSString).appendingPathComponent(".codex/auth.json"),
+            (homeDirectory as NSString).appendingPathComponent(".config/codex/auth.json")
+        ]
+
+        for providerFolder in ["codex", "openai"] {
+            let t3Base = (homeDirectory as NSString).appendingPathComponent(".t3/userdata/providers/\(providerFolder)")
+            if let dirs = try? FileManager.default.contentsOfDirectory(atPath: t3Base) {
+                for dir in dirs {
+                    candidatePaths.append("\(t3Base)/\(dir)/auth.json")
+                    candidatePaths.append("\(t3Base)/\(dir)/.codex/auth.json")
+                }
+            }
+        }
+
+        var found: [DiscoveredLogin] = []
+        for authPath in candidatePaths {
+            guard let data = FileManager.default.contents(atPath: authPath),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let tokens = json["tokens"] as? [String: Any],
+                  let accessToken = tokens["access_token"] as? String,
+                  !accessToken.isEmpty else {
+                continue
+            }
+
+            // Only official ChatGPT OAuth subscriptions (skip pure OPENAI_API_KEY / relay configs).
+            let email = (tokens["id_token"] as? String).flatMap(extractEmailFromJWT)
+                ?? (json["email"] as? String)
+                ?? "chatgpt-codex"
+            let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedEmail.isEmpty else { continue }
+
+            found.append(
+                DiscoveredLogin(
+                    provider: .openai,
+                    email: trimmedEmail,
+                    suggestedLabel: labelFromEmail(trimmedEmail),
+                    sourceKind: .codexAuthFile,
+                    credentialData: data,
+                    sourcePath: authPath
+                )
+            )
+        }
+        return found
+    }
+
+    /// Scans OpenCode's `~/.local/share/opencode/auth.json` for official `type == "oauth"`
+    /// subscriptions (Anthropic / OpenAI), ignoring `type == "api"` third-party/API-key entries.
+    static func scanOpenCode(homeDirectory: String) -> [DiscoveredLogin] {
+        let authPath = (homeDirectory as NSString).appendingPathComponent(".local/share/opencode/auth.json")
         guard let data = FileManager.default.contents(atPath: authPath),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let tokens = json["tokens"] as? [String: Any],
-              let accessToken = tokens["access_token"] as? String,
-              !accessToken.isEmpty else {
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return []
         }
 
-        // Only official ChatGPT OAuth subscriptions (skip pure OPENAI_API_KEY / relay configs).
-        let email = (tokens["id_token"] as? String).flatMap(extractEmailFromJWT)
-            ?? (json["email"] as? String)
-            ?? "chatgpt-codex"
-        let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedEmail.isEmpty else { return [] }
+        var found: [DiscoveredLogin] = []
 
-        return [
-            DiscoveredLogin(
-                provider: .openai,
-                email: trimmedEmail,
-                suggestedLabel: labelFromEmail(trimmedEmail),
-                sourceKind: .codexAuthFile,
-                credentialData: data,
-                sourcePath: authPath
-            )
-        ]
+        if let anthropic = root["anthropic"] as? [String: Any],
+           (anthropic["type"] as? String)?.lowercased() == "oauth",
+           let access = anthropic["access"] as? String, !access.isEmpty {
+            let email = (anthropic["email"] as? String) ?? "claude-opencode"
+            let normalizedCred: [String: Any] = [
+                "claudeAiOauth": [
+                    "accessToken": access,
+                    "refreshToken": (anthropic["refresh"] as? String) ?? "",
+                    "email": email
+                ]
+            ]
+            if let snapData = try? JSONSerialization.data(withJSONObject: normalizedCred) {
+                found.append(DiscoveredLogin(
+                    provider: .claude,
+                    email: email,
+                    suggestedLabel: labelFromEmail(email),
+                    sourceKind: .openCodeClaude,
+                    credentialData: snapData,
+                    sourcePath: authPath
+                ))
+            }
+        }
+
+        if let openai = root["openai"] as? [String: Any],
+           (openai["type"] as? String)?.lowercased() == "oauth",
+           let access = openai["access"] as? String, !access.isEmpty {
+            let email = (openai["email"] as? String) ?? "chatgpt-opencode"
+            let normalizedCred: [String: Any] = [
+                "tokens": [
+                    "access_token": access,
+                    "refresh_token": (openai["refresh"] as? String) ?? ""
+                ],
+                "email": email
+            ]
+            if let snapData = try? JSONSerialization.data(withJSONObject: normalizedCred) {
+                found.append(DiscoveredLogin(
+                    provider: .openai,
+                    email: email,
+                    suggestedLabel: labelFromEmail(email),
+                    sourceKind: .openCodeOpenAI,
+                    credentialData: snapData,
+                    sourcePath: authPath
+                ))
+            }
+        }
+
+        return found
     }
 
     // MARK: - Parsers & Snapshot Helpers
@@ -383,9 +488,9 @@ public enum LocalAccountDiscoverer {
                 .appendingPathComponent(".gemini", isDirectory: true)
                 .appendingPathComponent("antigravity-cli", isDirectory: true)
                 .appendingPathComponent("antigravity-oauth-token-unified")
-        case .claudeCodeFile, .claudeCodeKeychain:
+        case .claudeCodeFile, .claudeCodeKeychain, .openCodeClaude:
             dest = profileDir.appendingPathComponent(".credentials.json")
-        case .codexAuthFile:
+        case .codexAuthFile, .openCodeOpenAI:
             dest = profileDir.appendingPathComponent("auth.json")
         }
 

@@ -365,7 +365,7 @@ struct MenuBarPopoverView: View {
                             Text("自动追踪本机官方登录")
                                 .font(.system(size: 12.5, weight: .medium))
                                 .foregroundStyle(LG.inkPrimary)
-                            Text("自动识别 T3 / agy / Claude / Codex 官方订阅并保留旧号快照")
+                            Text("自动扫描本机已安装的 CLI / Harness（agy、Claude Code、Codex、OpenCode、T3 Code 等）官方订阅并保留旧号快照")
                                 .font(.system(size: 10.5))
                                 .foregroundStyle(LG.inkSecondary)
                         }

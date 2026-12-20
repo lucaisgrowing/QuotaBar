@@ -279,4 +279,27 @@ struct QuotaBarCoreTests {
         LocalAccountDiscoverer.removeSnapshotDirectoryIfManaged(profilePath: userAAccount.profilePath, profilesRoot: profilesRoot)
         #expect(!FileManager.default.fileExists(atPath: userAAccount.profilePath))
     }
+
+    @Test("LocalAccountDiscoverer scans OpenCode OAuth subscriptions while skipping API-key entries")
+    func testOpenCodeOAuthDiscovery() throws {
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("QuotaBarOpenCode-\(UUID().uuidString)", isDirectory: true)
+        let fakeHome = tmp.appendingPathComponent("home", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let openCodeDir = fakeHome.appendingPathComponent(".local/share/opencode", isDirectory: true)
+        try FileManager.default.createDirectory(at: openCodeDir, withIntermediateDirectories: true)
+        try Data("""
+        {
+          "anthropic": { "type": "oauth", "access": "oc-claude-tok", "refresh": "r1", "email": "dev@anthropic-user.com" },
+          "openai": { "type": "api", "key": "sk-relay-ignored" }
+        }
+        """.utf8).write(to: openCodeDir.appendingPathComponent("auth.json"))
+
+        let found = LocalAccountDiscoverer.scan(homeDirectory: fakeHome.path, includeKeychain: false)
+        #expect(found.count == 1)
+        #expect(found[0].provider == .claude)
+        #expect(found[0].email == "dev@anthropic-user.com")
+        #expect(found[0].sourceKind == .openCodeClaude)
+    }
 }
