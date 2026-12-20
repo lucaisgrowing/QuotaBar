@@ -42,6 +42,21 @@ final class AppState {
             ProcessRunner.globalProxyURL = proxyURL
         }
     }
+    var autoDiscoverLocalLogins: Bool {
+        didSet {
+            UserDefaults.standard.set(autoDiscoverLocalLogins, forKey: "autoDiscoverLocalLogins")
+            if autoDiscoverLocalLogins {
+                Task { await discoverLocalLogins() }
+            }
+        }
+    }
+    var lastDiscoveryStatus: String?
+
+    private var dismissedAutoDiscoverKeys: Set<String> {
+        didSet {
+            UserDefaults.standard.set(Array(dismissedAutoDiscoverKeys), forKey: "dismissedAutoDiscoverKeys")
+        }
+    }
 
     private let store: AccountStore
     private let registry: AdapterRegistry
@@ -62,6 +77,8 @@ final class AppState {
         let savedProxy = UserDefaults.standard.string(forKey: "proxyURL") ?? ""
         self.proxyURL = savedProxy
         ProcessRunner.globalProxyURL = savedProxy
+        self.autoDiscoverLocalLogins = UserDefaults.standard.object(forKey: "autoDiscoverLocalLogins") as? Bool ?? true
+        self.dismissedAutoDiscoverKeys = Set(UserDefaults.standard.stringArray(forKey: "dismissedAutoDiscoverKeys") ?? [])
         self.launchAtLogin = LaunchAtLoginManager.shared.isEnabled
         loadAccounts()
         updateMenuBarIcon()
@@ -71,6 +88,9 @@ final class AppState {
         }
         startClockLoop()
         startAutoRefreshLoop()
+        if autoDiscoverLocalLogins {
+            Task { await discoverLocalLogins() }
+        }
     }
 
     func updateMenuBarIcon() {
@@ -170,8 +190,51 @@ final class AppState {
     }
 
     func deleteAccount(_ account: Account) {
+        if let key = LocalAccountDiscoverer.identityKey(for: account) {
+            dismissedAutoDiscoverKeys.insert(key)
+        }
+        LocalAccountDiscoverer.removeSnapshotDirectoryIfManaged(profilePath: account.profilePath)
         accounts.removeAll { $0.id == account.id }
         saveAccounts()
+    }
+
+    @discardableResult
+    func discoverLocalLogins(ignoreDismissed: Bool = false, triggerRefreshForNew: Bool = true) async -> DiscoveryReconcileResult {
+        if ignoreDismissed {
+            dismissedAutoDiscoverKeys.removeAll()
+        }
+        let discovered = await Task.detached(priority: .utility) {
+            LocalAccountDiscoverer.scan()
+        }.value
+
+        let result = LocalAccountDiscoverer.reconcile(
+            discovered: discovered,
+            into: accounts,
+            dismissedKeys: dismissedAutoDiscoverKeys
+        )
+
+        if result.accounts != accounts {
+            accounts = result.accounts
+            saveAccounts()
+        }
+
+        if ignoreDismissed {
+            if result.discoveredCount == 0 {
+                lastDiscoveryStatus = "未发现本机官方订阅登录"
+            } else if !result.addedAccountIDs.isEmpty {
+                lastDiscoveryStatus = "发现 \(result.discoveredCount) 个登录，已新增 \(result.addedAccountIDs.count) 个账号"
+            } else {
+                lastDiscoveryStatus = "发现 \(result.discoveredCount) 个登录，已全部同步快照"
+            }
+        }
+
+        if triggerRefreshForNew && !result.addedAccountIDs.isEmpty {
+            for id in result.addedAccountIDs {
+                await refreshAccount(id)
+            }
+        }
+
+        return result
     }
 
     func applyPastedText(_ text: String, to accountID: UUID) -> Int {
@@ -243,6 +306,10 @@ final class AppState {
         isRefreshing = true
         defer { isRefreshing = false }
 
+        if autoDiscoverLocalLogins {
+            _ = await discoverLocalLogins(triggerRefreshForNew: false)
+        }
+
         let targets = accounts.filter(\.isEnabled)
         await withTaskGroup(of: Void.self) { group in
             for account in targets {
@@ -290,6 +357,9 @@ final class AppState {
                 guard !Task.isCancelled else { break }
                 self?.clockTick = .now
                 self?.updateMenuBarIcon()
+                if self?.autoDiscoverLocalLogins == true {
+                    _ = await self?.discoverLocalLogins()
+                }
             }
         }
     }

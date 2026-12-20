@@ -355,6 +355,43 @@ struct MenuBarPopoverView: View {
 
             LGInsetCard {
                 VStack(spacing: 10) {
+                    Toggle(isOn: $appState.autoDiscoverLocalLogins) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("自动追踪本机官方登录")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(LG.inkPrimary)
+                            Text("自动识别 T3 / agy / Claude / Codex 官方订阅并保留旧号快照")
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(LG.inkSecondary)
+                        }
+                    }
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+
+                    HStack(spacing: 8) {
+                        Button("立即扫描本机登录") {
+                            Task {
+                                _ = await appState.discoverLocalLogins(ignoreDismissed: true)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(LG.inkPrimary)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(Color.white.opacity(0.10)))
+
+                        if let status = appState.lastDiscoveryStatus {
+                            Text(status)
+                                .font(.system(size: 10))
+                                .foregroundStyle(LG.emerald)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                    }
+
+                    Divider().overlay(LG.hairline)
+
                     Toggle(isOn: $appState.notifyOnReset) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("限额解锁通知")
@@ -439,7 +476,7 @@ struct MenuBarPopoverView: View {
             LGInsetCard {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("QuotaBar v0.1.0")
+                        Text("QuotaBar v0.2.0")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(LG.inkPrimary)
                         Text("开源多账号 AI 限额追踪 · MIT License")

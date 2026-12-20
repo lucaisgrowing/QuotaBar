@@ -210,4 +210,73 @@ struct QuotaBarCoreTests {
             try AntigravityT3TokenClient.accessToken(fromTokenFile: Data(expired.utf8), now: now)
         }
     }
+
+    @Test("LocalAccountDiscoverer snapshots official logins, keeps old accounts on switch, and ignores API-key relays")
+    func testLocalAccountDiscoveryAndSnapshotting() throws {
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("QuotaBarDiscover-\(UUID().uuidString)", isDirectory: true)
+        let fakeHome = tmp.appendingPathComponent("home", isDirectory: true)
+        let profilesRoot = tmp.appendingPathComponent("profiles", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        // 1. T3 Antigravity login (userA)
+        let t3Dir = fakeHome.appendingPathComponent(".t3/userdata/providers/antigravity/inst1/antigravity-acp", isDirectory: true)
+        try FileManager.default.createDirectory(at: t3Dir, withIntermediateDirectories: true)
+        let t3TokenPath = t3Dir.appendingPathComponent("antigravity-oauth-token")
+        try Data(#"{"id_token_email":"userA@gmail.com","token":{"access_token":"tokA","expiry":"2099-01-01T00:00:00Z"}}"#.utf8)
+            .write(to: t3TokenPath)
+
+        // 2. Claude official OAuth login
+        let claudeDir = fakeHome.appendingPathComponent(".claude", isDirectory: true)
+        try FileManager.default.createDirectory(at: claudeDir, withIntermediateDirectories: true)
+        try Data(#"{"claudeAiOauth":{"accessToken":"claudeTok","email":"c@example.com"}}"#.utf8)
+            .write(to: claudeDir.appendingPathComponent(".credentials.json"))
+
+        // 3. Codex API-key-only file (relay/non-subscription) -> MUST be ignored
+        let codexDir = fakeHome.appendingPathComponent(".codex", isDirectory: true)
+        try FileManager.default.createDirectory(at: codexDir, withIntermediateDirectories: true)
+        try Data(#"{"OPENAI_API_KEY":"sk-relay-only"}"#.utf8)
+            .write(to: codexDir.appendingPathComponent("auth.json"))
+
+        let firstScan = LocalAccountDiscoverer.scan(homeDirectory: fakeHome.path, includeKeychain: false)
+        #expect(firstScan.count == 2)
+        #expect(firstScan.contains { $0.provider == .antigravity && $0.email == "userA@gmail.com" })
+        #expect(firstScan.contains { $0.provider == .claude && $0.email == "c@example.com" })
+
+        let firstReconcile = LocalAccountDiscoverer.reconcile(
+            discovered: firstScan,
+            into: [],
+            profilesRoot: profilesRoot
+        )
+        #expect(firstReconcile.accounts.count == 2)
+        #expect(firstReconcile.addedAccountIDs.count == 2)
+
+        let userAAccount = try #require(firstReconcile.accounts.first { $0.email == "userA@gmail.com" })
+        #expect(userAAccount.useT3Token == true)
+        let userASnapshot = URL(fileURLWithPath: userAAccount.profilePath)
+            .appendingPathComponent(LocalAccountDiscoverer.t3SnapshotFilename)
+        #expect(FileManager.default.fileExists(atPath: userASnapshot.path))
+
+        // 4. Switch T3 to userB -> userA MUST remain preserved and isolated from userB!
+        try Data(#"{"id_token_email":"userB@gmail.com","token":{"access_token":"tokB","expiry":"2099-01-01T00:00:00Z"}}"#.utf8)
+            .write(to: t3TokenPath)
+
+        let secondScan = LocalAccountDiscoverer.scan(homeDirectory: fakeHome.path, includeKeychain: false)
+        let secondReconcile = LocalAccountDiscoverer.reconcile(
+            discovered: secondScan,
+            into: firstReconcile.accounts,
+            profilesRoot: profilesRoot
+        )
+        #expect(secondReconcile.accounts.count == 3)
+        #expect(secondReconcile.accounts.contains { $0.email == "userA@gmail.com" })
+        #expect(secondReconcile.accounts.contains { $0.email == "userB@gmail.com" })
+
+        // Verify userA resolves to its own snapshot (tokA), NOT userB's live T3 file (tokB)!
+        let resolvedForA = AntigravityT3TokenClient.locateTokenFile(for: userAAccount, homeDirectory: fakeHome.path)
+        #expect(resolvedForA == userASnapshot.path)
+
+        // Verify manual delete cleans up managed snapshot dir
+        LocalAccountDiscoverer.removeSnapshotDirectoryIfManaged(profilePath: userAAccount.profilePath, profilesRoot: profilesRoot)
+        #expect(!FileManager.default.fileExists(atPath: userAAccount.profilePath))
+    }
 }

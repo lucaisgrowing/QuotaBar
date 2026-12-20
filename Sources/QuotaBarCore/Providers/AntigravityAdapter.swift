@@ -9,7 +9,7 @@ public struct AntigravityAdapter: QuotaProviderAdapter {
 
     public func fetchQuota(for account: Account) async throws -> FetchResult {
         if account.useT3Token == true {
-            let buckets = try await AntigravityT3TokenClient.fetchBuckets()
+            let buckets = try await AntigravityT3TokenClient.fetchBuckets(for: account)
             return FetchResult(buckets: buckets, source: .oauth)
         }
 

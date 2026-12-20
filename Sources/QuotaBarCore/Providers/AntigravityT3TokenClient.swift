@@ -11,10 +11,10 @@ public enum AntigravityT3TokenClient {
 
     // MARK: - Public
 
-    public static func fetchBuckets(now: Date = .now) async throws -> [QuotaBucket] {
-        guard let tokenPath = locateTokenFile() else {
+    public static func fetchBuckets(for account: Account? = nil, now: Date = .now) async throws -> [QuotaBucket] {
+        guard let tokenPath = locateTokenFile(for: account) else {
             throw AdapterError.credentialsNotFound(
-                hint: "未找到 T3 Code 的 Antigravity 登录文件，请先在 T3 Code 里登录 Antigravity。"
+                hint: "未找到该账号在 T3 Code 中的登录凭据，请先在 T3 Code 里登录 Antigravity。"
             )
         }
         let accessToken = try readAccessToken(at: tokenPath, now: now)
@@ -65,17 +65,47 @@ public enum AntigravityT3TokenClient {
 
     // MARK: - Token file
 
-    static func locateTokenFile() -> String? {
-        let base = (NSHomeDirectory() as NSString).appendingPathComponent(".t3/userdata/providers/antigravity")
-        guard let dirs = try? FileManager.default.contentsOfDirectory(atPath: base) else { return nil }
-        var best: (path: String, date: Date)?
-        for dir in dirs {
-            let path = "\(base)/\(dir)/antigravity-acp/antigravity-oauth-token"
-            guard let attrs = try? FileManager.default.attributesOfItem(atPath: path),
-                  let date = attrs[.modificationDate] as? Date else { continue }
-            if best == nil || date > best!.date { best = (path, date) }
+    static func locateTokenFile(
+        for account: Account? = nil,
+        homeDirectory: String = NSHomeDirectory()
+    ) -> String? {
+        let targetEmail = account?.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        let snapshotPath: String? = {
+            guard let raw = account?.profilePath.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !raw.isEmpty else { return nil }
+            let expanded = NSString(string: raw).expandingTildeInPath
+            let candidate = (expanded as NSString).appendingPathComponent(LocalAccountDiscoverer.t3SnapshotFilename)
+            return FileManager.default.fileExists(atPath: candidate) ? candidate : nil
+        }()
+
+        // 1. Check live T3 token files; if account has an email, require an exact email match
+        //    so switching accounts in T3 never leaks another account's quota onto this card.
+        let base = (homeDirectory as NSString).appendingPathComponent(".t3/userdata/providers/antigravity")
+        if let dirs = try? FileManager.default.contentsOfDirectory(atPath: base) {
+            var bestMatch: (path: String, date: Date)?
+            var bestAny: (path: String, date: Date)?
+            for dir in dirs {
+                let path = "\(base)/\(dir)/antigravity-acp/antigravity-oauth-token"
+                guard let attrs = try? FileManager.default.attributesOfItem(atPath: path),
+                      let date = attrs[.modificationDate] as? Date else { continue }
+                if bestAny == nil || date > bestAny!.date { bestAny = (path, date) }
+                if !targetEmail.isEmpty,
+                   let data = FileManager.default.contents(atPath: path),
+                   let email = LocalAccountDiscoverer.extractAntigravityEmailIfValidOAuth(from: data)?.lowercased(),
+                   email == targetEmail {
+                    if bestMatch == nil || date > bestMatch!.date { bestMatch = (path, date) }
+                }
+            }
+            if let matched = bestMatch {
+                return matched.path
+            }
+            if targetEmail.isEmpty, snapshotPath == nil, let any = bestAny {
+                return any.path
+            }
         }
-        return best?.path
+
+        // 2. Fall back to this account's isolated snapshot (preserved after switching away in T3).
+        return snapshotPath
     }
 
     static func readAccessToken(at path: String, now: Date) throws -> String {
