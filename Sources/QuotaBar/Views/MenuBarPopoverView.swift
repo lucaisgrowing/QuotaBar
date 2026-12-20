@@ -242,12 +242,17 @@ struct MenuBarPopoverView: View {
 
     private var providerSegmentedBar: some View {
         HStack(spacing: 3) {
-            SegmentTab(title: "全部", isSelected: appState.selectedProvider == nil) {
+            SegmentTab(
+                title: "全部",
+                provider: nil,
+                isSelected: appState.selectedProvider == nil
+            ) {
                 appState.selectedProvider = nil
             }
             ForEach(ProviderKind.allCases) { provider in
                 SegmentTab(
                     title: provider.displayName,
+                    provider: provider,
                     isSelected: appState.selectedProvider == provider
                 ) {
                     appState.selectedProvider = provider
@@ -502,20 +507,29 @@ struct MenuBarPopoverView: View {
 
 private struct SegmentTab: View {
     let title: String
+    let provider: ProviderKind?
     let isSelected: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Text(title)
-                .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
-                .foregroundStyle(isSelected ? LG.inkPrimary : LG.inkSecondary)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 5)
-                .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(isSelected ? Color.white.opacity(0.14) : Color.clear)
-                )
+            HStack(spacing: 4) {
+                if let provider {
+                    ProviderLogoView(provider: provider, size: 11.5)
+                }
+                Text(title)
+                    .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
+                    .foregroundStyle(isSelected ? LG.inkPrimary : LG.inkSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 5)
+            .frame(maxWidth: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(isSelected ? Color.white.opacity(0.14) : Color.clear)
+            )
         }
         .buttonStyle(.plain)
     }
@@ -551,12 +565,15 @@ private struct AccountCardView: View {
                                 .foregroundStyle(LG.inkPrimary)
                                 .lineLimit(1)
 
-                            Text(account.provider.displayName)
-                                .font(.system(size: 9.5, weight: .semibold))
-                                .foregroundStyle(accent)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1.5)
-                                .background(Capsule().fill(accent.opacity(0.14)))
+                            HStack(spacing: 3.5) {
+                                ProviderLogoView(provider: account.provider, size: 9.5)
+                                Text(account.provider.displayName)
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .foregroundStyle(accent)
+                            }
+                            .padding(.horizontal, 5.5)
+                            .padding(.vertical, 1.5)
+                            .background(Capsule().fill(accent.opacity(0.14)))
 
                             if !account.plan.isEmpty {
                                 Text(account.plan)

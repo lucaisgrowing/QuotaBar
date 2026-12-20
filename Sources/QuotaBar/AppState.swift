@@ -165,7 +165,20 @@ final class AppState {
 
     func loadAccounts() {
         do {
-            accounts = try store.load()
+            var loaded = try store.load()
+            // Clean up any stale internal `tab_*` helper buckets cached by older builds
+            var didClean = false
+            for i in loaded.indices where loaded[i].provider == .antigravity {
+                let filtered = loaded[i].buckets.filter { !$0.modelGroup.lowercased().hasPrefix("tab_") }
+                if filtered.count != loaded[i].buckets.count {
+                    loaded[i].buckets = filtered
+                    didClean = true
+                }
+            }
+            accounts = loaded
+            if didClean {
+                try? store.save(accounts)
+            }
         } catch {
             accounts = []
         }
