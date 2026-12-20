@@ -1,105 +1,133 @@
 <p align="center">
-  <img src="Assets/AppIcon.png" width="128" height="128" alt="QuotaBar Icon" />
+  <img src="Assets/AppIcon.png" width="104" height="104" alt="QuotaBar Icon" />
 </p>
 
 <h1 align="center">QuotaBar</h1>
 
 <p align="center">
-  <a href="README.md">English</a> · <strong>简体中文</strong> · <a href="https://github.com/lucaisgrowing/QuotaBar/releases">下载 Release</a>
+  <strong>原生 macOS 菜单栏多账号 AI 限额与解锁倒计时追踪器</strong><br/>
+  在一个 Liquid Glass 浮窗里统一管理 <strong>Antigravity</strong>、<strong>Claude</strong> 与 <strong>OpenAI</strong> 的 5 小时 / 周限额。
 </p>
 
-开源的原生 macOS 菜单栏应用（Swift + SwiftUI），用于统一追踪 **Antigravity**、**Claude** 和 **OpenAI** 多账号的 **5 小时限额 / 周限额** 与 **精确解锁时间**，并在限额恢复时发送系统通知。
+<p align="center">
+  <a href="https://github.com/lucaisgrowing/QuotaBar/releases/latest">
+    <img src="https://img.shields.io/github/v/release/lucaisgrowing/QuotaBar?style=flat-square&color=34d399&label=Release" alt="Latest Release" />
+  </a>
+  <img src="https://img.shields.io/badge/macOS-14.0%2B%20Apple%20Silicon-0ea5e9?style=flat-square&logo=apple&logoColor=white" alt="macOS 14+" />
+  <img src="https://img.shields.io/badge/Swift-6.0%20%2F%20SwiftUI-f97316?style=flat-square&logo=swift&logoColor=white" alt="Swift 6" />
+  <img src="https://img.shields.io/badge/License-MIT-64748b?style=flat-square" alt="MIT License" />
+</p>
 
-> 本地优先 & 隐私安全：所有账号配置和限额快照仅保存在本机 `~/Library/Application Support/QuotaBar/`，不经过任何第三方服务器。
+<p align="center">
+  <a href="README.md">English</a> · <strong>简体中文</strong> · <a href="https://github.com/lucaisgrowing/QuotaBar/releases/latest">下载最新版</a>
+</p>
+
+<p align="center">
+  <img src="Assets/preview-main.png" width="420" alt="QuotaBar macOS 菜单栏界面预览" />
+</p>
 
 ---
 
-## 一、安装与首次启动
+## 核心特性
 
-1. 前往 [Releases 页面](https://github.com/lucaisgrowing/QuotaBar/releases) 下载最新的 `QuotaBar-vX.X.X-macos-arm64.zip`（支持 Apple Silicon macOS 14+）。
-2. 解压后将 `QuotaBar.app` 拖入 `/Applications`（应用程序）文件夹。
-3. 由于开源版本未使用付费 Apple 开发者证书公证，首次打开如提示「无法验证开发者」或「已损坏」，在终端执行一次解除隔离命令即可：
+- **原生 Liquid Glass 菜单栏界面** — 纯 Swift + SwiftUI 打造，内置 Antigravity / Claude / OpenAI 矢量品牌标，支持电池风格的 **剩余 %** 进度条（可切换为已用 %）、悬停查看模型组清单，以及刘海屏友好的双环时钟菜单栏图标。
+- **自动扫描本机多 Harness 官方登录** — 自动识别本机已安装的 `agy` CLI、Antigravity ACP、Claude Code、OpenAI Codex、OpenCode、T3 Code 等工具的**官方 OAuth 订阅账号**，自动忽略中转站 / 纯 API Key 配置。
+- **切号自动保留旧账号快照** — 为每个自动发现的账号生成独立隔离目录并保存 `0600` 权限凭据快照；在终端或客户端切换新号后，旧号卡片与快照自动保留，直到你手动删除。
+- **套餐等级自动识别** — 自动解析 **Claude**（`Pro` / `Max 5x` / `Max 20x` / `Team`）与 **OpenAI**（`Plus` / `Pro` / `Team` / `Free`）官方订阅等级，且绝不覆盖你手动填写的自定义备注（如 `Jio`）。
+- **下次解锁横幅 & 到期系统通知** — 顶部自动高亮最快解封的已耗尽限额，5 小时或周限额恢复时自动推送 macOS 通知。
+- **本地优先 · 隐私安全** — 所有账号信息与快照仅存于本机 `~/Library/Application Support/QuotaBar/`，零遥测、无任何第三方中转服务器。
+
+---
+
+## 支持的平台与 Harness
+
+| 平台 | 追踪窗口 | 自动扫描的官方登录来源 | 套餐自动识别 | 多账号隔离方式 |
+| :--- | :--- | :--- | :--- | :--- |
+| **Antigravity** | `5h` · `Weekly`（Gemini + Claude & GPT 池） | `agy` CLI、Antigravity ACP、T3 Code | 保留手动备注 | 独立 `HOME` + 按邮箱隔离快照 |
+| **Claude** | `5h` · `Weekly`（全量 / Opus / Sonnet） | Claude Code（`~/.claude`、`~/.config/claude`、Keychain）、OpenCode、T3 Code | `Pro` · `Max 5x` · `Max 20x` · `Team` | 独立 `CLAUDE_CONFIG_DIR` 快照 |
+| **OpenAI** | `5h` · `Weekly`（Codex / ChatGPT） | OpenAI Codex（`~/.codex`、`~/.config/codex`）、OpenCode、T3 Code | `Plus` · `Pro` · `Team` · `Free` | 独立 `CODEX_HOME` 快照 |
+
+> **手动与粘贴兜底**：暂未接入 CLI/OAuth 的账号，也可点击卡片上的时钟图标一键设 `+5h` / `+7d` 倒计时，或直接粘贴终端 `/usage`、报错限额文本自动提取解锁时间。
+
+---
+
+## 安装与启动
+
+### 方式一：直接下载预编译包（推荐）
+
+1. 前往 [**GitHub Releases**](https://github.com/lucaisgrowing/QuotaBar/releases/latest) 下载最新的 `QuotaBar-vX.X.X-macos-arm64.zip`（支持 Apple Silicon macOS 14+）。
+2. 解压后将 `QuotaBar.app` 拖入 `/Applications`（应用程序）。
+3. 开源版本未使用付费 Apple 开发者证书公证，首次运行前在终端执行一次去隔离命令：
    ```bash
    xattr -dr com.apple.quarantine /Applications/QuotaBar.app
+   open /Applications/QuotaBar.app
    ```
-4. 打开后菜单栏右侧会出现 **双环进度图标**，**左键**打开面板，**右键**可快速刷新或退出（`⌘Q`）。
+4. 启动后菜单栏右侧会出现双环时钟图标：**左键**打开面板，**右键**可快速刷新或退出（`⌘Q`）。
 
----
+### 方式二：从源码编译
 
-## 二、多账号添加与登录指南（核心）
-
-QuotaBar 通过**为每个账号分配独立的配置目录**实现多账号同时在线、互不串号：
-
-### 1. 添加第 1 个主账号（最快）
-如果你本机终端里已经登录过 `agy` 或 `claude`：
-1. 点击面板右上角 `+` 添加账号，选择平台并填写备注名。
-2. **关闭**「为此账号使用独立登录目录」。
-3. 点击 **仅保存**，回到主界面点卡片上的刷新按钮（`↻`）即可直接拉取当前系统默认账号的限额。
-
-### 2. 添加第 2、3、N 个隔离账号
-1. 点击面板右上角 `+` 添加账号，保持 **开启**「为此账号使用独立登录目录」（QuotaBar 会自动生成隔离路径，无需手动填写）。
-2. 点击左下角 **「保存并打开终端登录」**（若已经保存，也可直接点卡片上的 **人像钥匙图标**）。
-3. QuotaBar 会自动打开系统终端：
-   - 如果本机未安装对应 CLI（如 `agy`），会自动先执行官方安装脚本；
-   - 接着自动带上该账号专属的隔离环境变量（`HOME` / `CLAUDE_CONFIG_DIR` / `CODEX_HOME`）启动登录；
-   - 在弹出的浏览器页面完成该账号的 OAuth 登录即可。
-4. 登录完成后回到 QuotaBar，点击该卡片上的 **刷新**（`↻`）即可自动拉取 5 小时与周限额。
-
-> **重要提示**：隔离账号请务必通过 QuotaBar 卡片上的 **人像钥匙图标** 打开终端登录，不要自己新开一个普通终端直接运行 `agy`（否则会登录到系统默认目录，导致隔离目录里依然提示 `Please sign in`）。
-
-### 3. 手动定时 & 粘贴兜底
-即使某个账号暂时不方便 CLI 登录，也可以：
-- 点卡片上的 **时钟图标**，一键设置 `+5 小时` / `+7 天` 或自定义解锁时间，到期自动推送 macOS 通知；
-- 点卡片右上角 `•••` → **粘贴 CLI / 报错文本解析**，直接粘贴终端输出或限额提示即可提取解锁时间。
-
----
-
-## 三、代理与地区问题排查
-
-如果登录 `agy` 时终端提示 `Your current account is not eligible for Antigravity, because it is not currently available in your location`：
-
-1. **在 QuotaBar 内配置代理（推荐）**：
-   - 点击右上角齿轮进入 **设置 → CLI 代理地址**，填入本地代理地址（如 `http://127.0.0.1:7890`）。
-   - QuotaBar 会自动在「打开终端登录」和后台定时刷新时注入 `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY`。
-2. **Quantumult X / Clash / Surge 规则用户**：
-   - 确保以下域名分流到 **美国 / 日本 / 新加坡** 等支持地区节点（不要落到香港或直连）：
-     ```ini
-     host-suffix, antigravity.google, US
-     host-suffix, cloudcode-pa.googleapis.com, US
-     host-keyword, antigravity, US
-     host-keyword, cloudcode, US
-     ```
-
----
-
-## 四、常见问题（FAQ）
-
-### Q1：在 QuotaBar 登录 + 在 T3 Code / Antigravity App 同时登录同一个账号，会被 Google 风控吗？
-* **正常使用不会**。`agy` CLI 与 T3 Code / Antigravity App 均使用 Google 官方 OAuth 授权，属于官方支持的多端登录；QuotaBar 后台默认每 **15 分钟** 仅执行一次只读配额查询，非常克制。
-* **建议注意两点**：
-  1. 尽量让终端 `agy` 与 T3 Code / 浏览器走**同一地区的代理节点**（避免短时间内跨洲 IP 频繁跳动）；
-  2. 不要短时间内连续高频狂点刷新按钮。
-
-### Q2：为什么刷新提示 `Error: Please sign in to view account usage`？
-* 该账号勾选了「独立登录目录」，但你之前是在普通终端里登录到了系统默认目录。
-* 解决：点卡片 `•••` → **编辑账号**，关闭独立目录开关即可直接复用默认账号；或者点卡片上的 **人像钥匙图标** 重新在隔离目录中登录一次。
-
-### Q3：菜单栏图标被 MacBook 刘海挡住了怎么办？
-* 进入 QuotaBar **设置**，关闭「菜单栏显示计数」，让状态栏只显示紧凑的双环图标；
-* 也可以随时从 `/Applications` 或程序坞再次点击 `QuotaBar`，面板会自动停靠在屏幕右上角弹出。
-
----
-
-## 五、从源码构建
+需要 **macOS 14.0+** 和 **Swift 6.0+**（Xcode Command Line Tools）。
 
 ```bash
 git clone https://github.com/lucaisgrowing/QuotaBar.git
 cd QuotaBar
-swift test
-./scripts/build-app.sh
+swift test                 # 运行单元测试
+./scripts/build-app.sh     # 打包 dist/QuotaBar.app
 open dist/QuotaBar.app
 ```
 
-## License
+---
 
-MIT
+## 多账号使用指南
+
+### 1. 自动追踪（默认开启，零配置）
+平时正常在 T3 Code、Claude Code、Codex、OpenCode 或 `agy` CLI 中登录官方订阅账号，QuotaBar 会自动发现并建卡、保存独立快照；切换到下一个账号时，**旧账号会继续保留在列表里**，方便随时看所有号的解锁时间。
+
+### 2. 手动添加独立隔离账号
+如果你想在 QuotaBar 里直接管理多个隔离账号：
+1. 点击面板右上角 **`+`**，选择平台并填写备注名。
+2. 点击 **「保存并登录」**，QuotaBar 会自动带上该账号专属的隔离环境变量（`HOME` / `CLAUDE_CONFIG_DIR` / `CODEX_HOME`）拉起终端完成 OAuth 登录，多个号彻底隔离、互不顶号。
+
+### 3. 删除与清理
+删除某张账号卡片时，QuotaBar 会自动清理该账号的托管快照目录，并记住不再自动重复拉回；如以后想重新导入，前往 **设置 → 立即扫描本机登录** 即可。
+
+---
+
+## 常见问题（FAQ）
+
+<details>
+<summary><strong>1. 登录 agy 提示 "not currently available in your location" 怎么办？</strong></summary>
+
+- 前往 **设置 → CLI 代理地址** 填入本地代理（例如 `http://127.0.0.1:7890`），QuotaBar 会自动为登录终端和后台刷新注入 `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY`。
+- 如果使用 **Quantumult X / Clash / Surge** 规则分流，请确认将以下域名分流至支持地区（美国 / 日本 / 新加坡，勿走香港或直连）：
+  ```ini
+  host-suffix, antigravity.google, US
+  host-suffix, cloudcode-pa.googleapis.com, US
+  host-keyword, antigravity, US
+  host-keyword, cloudcode, US
+  ```
+- 如果账号属于 iOS 内购订阅等 `agy` CLI 拒绝但 ACP / T3 可用的情况，QuotaBar 会自动通过独立快照读取官方汇总接口获取周限额与 5h 限额。
+
+</details>
+
+<details>
+<summary><strong>2. 和 T3 Code / 终端同时登录同一个账号会被风控吗？</strong></summary>
+
+- **正常使用不会**：QuotaBar 走的是官方 OAuth 只读配额接口，后台默认每 **15 分钟** 才刷新一次，请求频率极低。
+- 建议让 CLI 代理与客户端保持同一地区节点，避免短时间内跨地区 IP 频繁切换。
+
+</details>
+
+<details>
+<summary><strong>3. 菜单栏图标被刘海或折叠工具藏起来了怎么办？</strong></summary>
+
+- 按住 **`⌘` 键** 用鼠标将 QuotaBar 双环图标拖到菜单栏更靠右的位置（或折叠工具 `>>` 的右侧），即可常驻显示。
+- 也可在 **设置** 中关闭「菜单栏显示计数」，仅保留极简双环图标节省空间。
+
+</details>
+
+---
+
+## 开源协议
+
+MIT License — 欢迎 Star、Fork 与 PR！
