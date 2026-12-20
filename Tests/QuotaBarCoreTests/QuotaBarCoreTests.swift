@@ -187,4 +187,25 @@ struct QuotaBarCoreTests {
         #expect(loaded[0].label == "Personal Pro")
         #expect(loaded[0].buckets.first?.usedPercent == 40)
     }
+
+    @Test("T3 token client parses summary + per-model quota and python-repr token file")
+    func testT3TokenClient() throws {
+        let now = Date(timeIntervalSince1970: 1_797_771_000)
+        let summary = #"{"groups":[{"displayName":"Claude and GPT models","description":"Models within this group: Claude Opus 5.5","buckets":[{"bucketId":"3p-weekly","window":"weekly","resetTime":"2026-12-27T12:55:21Z","remainingFraction":0.72},{"bucketId":"3p-5h","window":"5h","resetTime":"2026-12-20T17:55:21Z","remainingFraction":0.44}]}]}"#
+        let buckets = try AntigravityT3TokenClient.parseSummary(Data(summary.utf8), now: now)
+        #expect(buckets.count == 2)
+        #expect(buckets.first { $0.windowType == .weekly }?.modelGroup == "Claude & GPT")
+        #expect(abs((buckets.first { $0.windowType == .weekly }?.remainingPercent ?? 0) - 72) < 0.01)
+
+        let perModel = #"{"buckets":[{"modelId":"gemini-3-flash","resetTime":"2026-12-20T18:08:06Z","remainingFraction":0.99},{"modelId":"claude-opus-5-5-high","resetTime":"2026-12-20T18:10:15Z","remainingFraction":1}]}"#
+        let extra = AntigravityT3TokenClient.parsePerModel(Data(perModel.utf8), now: now)
+        #expect(extra.contains { $0.modelGroup == "Gemini" && $0.windowType == .fiveHour })
+
+        let tokenFile = #"{"token":"{'access_token': 'abc', 'expiry': '2099-01-01T00:00:00+08:00'}","auth_method":"consumer"}"#
+        #expect(try AntigravityT3TokenClient.accessToken(fromTokenFile: Data(tokenFile.utf8), now: now) == "abc")
+        let expired = #"{"token":"{'access_token': 'abc', 'expiry': '2020-01-01T00:00:00+08:00'}"}"#
+        #expect(throws: AdapterError.self) {
+            try AntigravityT3TokenClient.accessToken(fromTokenFile: Data(expired.utf8), now: now)
+        }
+    }
 }

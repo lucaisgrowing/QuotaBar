@@ -8,6 +8,11 @@ public struct AntigravityAdapter: QuotaProviderAdapter {
     public init() {}
 
     public func fetchQuota(for account: Account) async throws -> FetchResult {
+        if account.useT3Token == true {
+            let buckets = try await AntigravityT3TokenClient.fetchBuckets()
+            return FetchResult(buckets: buckets, source: .oauth)
+        }
+
         guard let binary = ProcessRunner.resolveExecutable(
             named: provider.defaultBinaryName,
             overridePath: account.cliBinaryPath

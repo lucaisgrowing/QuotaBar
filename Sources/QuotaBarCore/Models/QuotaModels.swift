@@ -152,6 +152,8 @@ public struct Account: Identifiable, Codable, Equatable, Sendable {
     public var lastSyncedAt: Date?
     public var lastError: String?
     public var lastSource: DataSourceKind
+    /// Antigravity only: read quota via the OAuth token that T3 Code stores (for accounts the `agy` CLI refuses).
+    public var useT3Token: Bool?
 
     public init(
         id: UUID = UUID(),
@@ -165,7 +167,8 @@ public struct Account: Identifiable, Codable, Equatable, Sendable {
         buckets: [QuotaBucket] = [],
         lastSyncedAt: Date? = nil,
         lastError: String? = nil,
-        lastSource: DataSourceKind = .manual
+        lastSource: DataSourceKind = .manual,
+        useT3Token: Bool? = nil
     ) {
         self.id = id
         self.provider = provider
@@ -179,6 +182,7 @@ public struct Account: Identifiable, Codable, Equatable, Sendable {
         self.lastSyncedAt = lastSyncedAt
         self.lastError = lastError
         self.lastSource = lastSource
+        self.useT3Token = useT3Token
     }
 
     /// Earliest upcoming reset time among all buckets.

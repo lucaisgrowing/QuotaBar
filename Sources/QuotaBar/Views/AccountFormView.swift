@@ -17,6 +17,7 @@ struct AccountFormView: View {
     @State private var reuseSystemDefault: Bool
     @State private var profilePath: String
     @State private var cliBinaryPath: String
+    @State private var useT3Token: Bool
 
     init(
         existing: Account?,
@@ -41,6 +42,7 @@ struct AccountFormView: View {
             ? ProfileLoginHelper.defaultIsolatedProfilePath(for: prov, accountID: id)
             : existingPath)
         _cliBinaryPath = State(initialValue: existing?.cliBinaryPath ?? "")
+        _useT3Token = State(initialValue: existing?.useT3Token ?? false)
     }
 
     private func buildAccount() -> Account {
@@ -57,7 +59,8 @@ struct AccountFormView: View {
             buckets: existing?.buckets ?? [],
             lastSyncedAt: existing?.lastSyncedAt,
             lastError: existing?.lastError,
-            lastSource: existing?.lastSource ?? .manual
+            lastSource: existing?.lastSource ?? .manual,
+            useT3Token: (provider == .antigravity && useT3Token) ? true : nil
         )
     }
 
@@ -147,6 +150,22 @@ struct AccountFormView: View {
 
                     if showAdvanced {
                         Divider().overlay(LG.hairline)
+                        if provider == .antigravity {
+                            Toggle(isOn: $useT3Token) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("读取 T3 Code 的登录态（实验）")
+                                        .font(.system(size: 11.5, weight: .medium))
+                                        .foregroundStyle(LG.inkPrimary)
+                                    Text("agy 命令行提示「地区不可用」但 T3 能用的账号（如 iOS 订阅号）开这个；无需再登录，需 T3 近 1 小时内用过 Antigravity")
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(LG.inkTertiary)
+                                }
+                            }
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                            Divider().overlay(LG.hairline)
+                        }
+
                         Toggle(isOn: $reuseSystemDefault) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("复用本机默认 CLI 登录（仅限单个主号）")
@@ -173,7 +192,7 @@ struct AccountFormView: View {
             // Action buttons
             HStack(spacing: 8) {
                 Button {
-                    onSave(buildAccount(), true)
+                    onSave(buildAccount(), !(provider == .antigravity && useT3Token))
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "person.badge.key")
